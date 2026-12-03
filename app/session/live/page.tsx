@@ -20,6 +20,7 @@ import {
 } from "@/components/session/camera-scan-modal"
 import { SessionNewspaperButton } from "@/components/share/session-newspaper"
 import { ShareWinCardButton } from "@/components/share/win-story-card"
+import { getJadePayout } from "@/lib/mahjong/payout"
 import {
   formatPlainPoints,
   formatSignedPoints,
@@ -27,6 +28,7 @@ import {
 import { computeSessionAwards } from "@/lib/share/awards"
 import {
   WIND_META,
+  computePayoutDeltas,
   formatElapsed,
   roundBadge,
   type LiveHand,
@@ -68,6 +70,7 @@ function LiveSessionInner() {
   const [elapsedMs, setElapsedMs] = useState(0)
   const [remainingMs, setRemainingMs] = useState<number | null>(null)
   const [handLogOpen, setHandLogOpen] = useState(false)
+  const [chickenWinOpen, setChickenWinOpen] = useState(false)
   const [cameraScanOpen, setCameraScanOpen] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
   const [startModalOpen, setStartModalOpen] = useState(false)
@@ -204,6 +207,7 @@ function LiveSessionInner() {
       }
       setSession(data.session)
       setHandLogOpen(false)
+      setChickenWinOpen(false)
       setCameraScanOpen(false)
       return true
     } catch {
@@ -662,16 +666,29 @@ function LiveSessionInner() {
         className="jade-card-accent mt-5 flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center"
         aria-label="Primary actions"
       >
-        <div className="relative inline-flex min-w-[16rem] flex-1 sm:flex-none">
-          <button
-            type="button"
-            disabled={busy || !canControlTable || waitingForInvites || needsSessionStart}
-            onClick={() => setHandLogOpen(true)}
-            className="scan-cta-accent inline-flex h-12 w-full items-center justify-center rounded-none px-4 font-mono text-[11px] uppercase tracking-[0.16em] disabled:opacity-40"
-          >
-            🀄 Log hand · HKOS calculator
-          </button>
-        </div>
+        {session.scoringRuleset === "chicken" ? (
+          <div className="relative inline-flex min-w-[16rem] flex-1 sm:flex-none">
+            <button
+              type="button"
+              disabled={busy || !canControlTable || waitingForInvites || needsSessionStart}
+              onClick={() => setChickenWinOpen(true)}
+              className="scan-cta-accent inline-flex h-12 w-full items-center justify-center rounded-none px-4 font-mono text-[11px] uppercase tracking-[0.16em] disabled:opacity-40"
+            >
+              🐔 Quick Chicken Win
+            </button>
+          </div>
+        ) : (
+          <div className="relative inline-flex min-w-[16rem] flex-1 sm:flex-none">
+            <button
+              type="button"
+              disabled={busy || !canControlTable || waitingForInvites || needsSessionStart}
+              onClick={() => setHandLogOpen(true)}
+              className="scan-cta-accent inline-flex h-12 w-full items-center justify-center rounded-none px-4 font-mono text-[11px] uppercase tracking-[0.16em] disabled:opacity-40"
+            >
+              🀄 Log hand · HKOS calculator
+            </button>
+          </div>
+        )}
         <button
           type="button"
           disabled={busy || !canControlTable || waitingForInvites || needsSessionStart}
@@ -745,6 +762,34 @@ function LiveSessionInner() {
         onConfirm={(hand) => {
           setCameraScanOpen(false)
           logConfirmed(hand)
+        }}
+      />
+      <ChickenWinModal
+        open={chickenWinOpen}
+        seats={session.seats}
+        busy={busy}
+        onClose={() => setChickenWinOpen(false)}
+        onLog={({ winnerSeatIndex, method, dealtBySeatIndex }) => {
+          const payout = getJadePayout(0)
+          const points =
+            method === "self-draw" ? payout.winnerSelfDraw : payout.winnerDiscard
+          const deltas = computePayoutDeltas({
+            seatCount: session.seats.length,
+            winnerSeatIndex,
+            method,
+            dealtBySeatIndex,
+            totalFan: 0,
+          })
+          void postHand({
+            winnerSeatIndex,
+            method,
+            dealtBySeatIndex,
+            tileIds: [],
+            winningTileId: "",
+            combos: [{ label: "Chicken Hand", fan: 0 }],
+            points,
+            deltas,
+          })
         }}
       />
       <StartSessionModal
@@ -1221,6 +1266,126 @@ function FinalStandings({
         <LiveGameLog session={session} isPro={isPro} />
       </div>
     </main>
+  )
+}
+
+function ChickenWinModal({
+  open,
+  seats,
+  busy,
+  onClose,
+  onLog,
+}: {
+  open: boolean
+  seats: LiveSession["seats"]
+  busy: boolean
+  onClose: () => void
+  onLog: (input: {
+    winnerSeatIndex: number
+    method: "self-draw" | "discard"
+    dealtBySeatIndex: number | null
+  }) => void
+}) {
+  const [winnerIdx, setWinnerIdx] = useState(0)
+
+  useEffect(() => {
+    if (open) setWinnerIdx(0)
+  }, [open])
+
+  if (!open) return null
+
+  const payout = getJadePayout(0)
+
+  return (
+    <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center sm:p-4">
+      <button
+        type="button"
+        aria-label="Close quick chicken win"
+        className="absolute inset-0 bg-jade-ink/55"
+        onClick={onClose}
+      />
+      <div className="relative z-10 w-full max-w-md border-[2px] border-jade-ink bg-parchment p-5 shadow-[8px_8px_0_0_var(--jade-ink)]">
+        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-jade-accent">
+          Chicken Hand · 0 Faan
+        </p>
+        <h2 className="mt-1 font-serif text-2xl">Who won?</h2>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {seats.map((seat, idx) => (
+            <button
+              key={`${seat.wind}-${idx}`}
+              type="button"
+              onClick={() => setWinnerIdx(idx)}
+              className={cn(
+                "flex items-center gap-2 border-[2px] px-3 py-2.5 text-left transition",
+                winnerIdx === idx
+                  ? "border-jade-accent bg-jade-accent text-white"
+                  : "border-jade-ink bg-card text-jade-ink hover:bg-jade-soft",
+              )}
+            >
+              <span className="font-serif text-lg leading-none">
+                {WIND_META[seat.wind].badge}
+              </span>
+              <span className="truncate font-mono text-xs uppercase tracking-[0.1em]">
+                {seat.nickname}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 space-y-2.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              onLog({
+                winnerSeatIndex: winnerIdx,
+                method: "self-draw",
+                dealtBySeatIndex: null,
+              })
+            }
+            className="scan-cta h-13 w-full font-mono text-xs font-semibold uppercase tracking-[0.16em] disabled:opacity-40"
+          >
+            Zimo (Self-draw) · +{formatPlainPoints(payout.winnerSelfDraw)}
+          </button>
+
+          <div className="border-t border-jade-ink/20 pt-3">
+            <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+              Or Discard · Tap who dealt in (+{formatPlainPoints(payout.winnerDiscard)})
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {seats.map((seat, idx) =>
+                idx === winnerIdx ? null : (
+                  <button
+                    key={`dealt-${seat.wind}-${idx}`}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      onLog({
+                        winnerSeatIndex: winnerIdx,
+                        method: "discard",
+                        dealtBySeatIndex: idx,
+                      })
+                    }
+                    className="h-11 border-[2px] border-jade-ink bg-card px-2 font-mono text-[11px] uppercase tracking-[0.1em] hover:bg-jade-red/10 hover:text-jade-red disabled:opacity-40"
+                  >
+                    {seat.nickname}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 h-10 w-full border-[2px] border-jade-ink bg-card font-mono text-[10px] uppercase tracking-[0.14em]"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
   )
 }
 
