@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useParams, useSearchParams } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useState } from "react"
 
 import { TournamentBracketTab } from "@/components/tournaments/tournament-bracket-tab"
@@ -39,6 +39,7 @@ const TAB_QUERY_VALUES: TabId[] = [
 
 function TournamentDetailInner() {
   const params = useParams()
+  const router = useRouter()
   const searchParams = useSearchParams()
   const id = typeof params.id === "string" ? params.id : ""
   const [tournament, setTournament] = useState<ApiTournamentDetail | null>(null)
@@ -154,6 +155,34 @@ function TournamentDetailInner() {
         return
       }
       await refresh()
+    } catch {
+      setActionError("Network error")
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  async function handleDeleteTournament() {
+    if (!id || !tournament) return
+    if (
+      !window.confirm(
+        `Delete "${tournament.title}" permanently?\n\nThis will remove all entries, tables, hands, and linked live sessions.`,
+      )
+    ) {
+      return
+    }
+    setActionPending(true)
+    setActionError(null)
+    try {
+      const response = await fetch(`/api/tournaments/${id}`, {
+        method: "DELETE",
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setActionError(data.error ?? "Could not delete tournament")
+        return
+      }
+      router.push("/tournaments")
     } catch {
       setActionError("Network error")
     } finally {
@@ -314,6 +343,16 @@ function TournamentDetailInner() {
             >
               TV Screen ↗
             </Link>
+            {isAdmin ? (
+              <button
+                type="button"
+                disabled={actionPending}
+                onClick={() => void handleDeleteTournament()}
+                className="rounded-full border border-jade-red/40 bg-white px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-jade-red hover:bg-jade-red hover:text-white disabled:opacity-40"
+              >
+                Delete
+              </button>
+            ) : null}
           </div>
           {showDevSim ? (
             <div className="flex flex-wrap gap-2">

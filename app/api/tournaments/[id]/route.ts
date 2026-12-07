@@ -111,13 +111,52 @@ export async function GET(_request: Request, { params }: Params) {
   })
 }
 
-/** Tournaments are permanent house records — no delete (use COMPLETED status later). */
-export async function DELETE() {
-  return NextResponse.json(
-    {
-      error:
-        "Tournaments cannot be deleted. Finish the event on the hub or leave it archived in the list.",
+/** Allow ADMIN to permanently delete a tournament and its linked sessions. */
+export async function DELETE(_request: Request, { params }: Params) {
+  const { id } = await params
+  const user = await getSessionUser()
+  if (!user) {
+    return NextResponse.json({ error: "Login required" }, { status: 401 })
+  }
+  if (user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Admin only" }, { status: 403 })
+  }
+
+  const tournament = await prisma.tournament.findUnique({
+    where: { id },
+    include: {
+      tables: { select: { id: true, sessionLogIds: true } },
     },
-    { status: 403 },
-  )
+  })
+  if (!tournament) {
+    return NextResponse.json({ error: "Tournament not found" }, { status: 404 })
+  }
+
+  const tableIds = tournament.tables.map((t) => t.id)
+  const loggedSessionIds = new Set<string>()
+  for (const t of tournament.tables) {
+    for (const sid of parseTournamentSessionLogIds(t.sessionLogIds)) {
+      loggedSessionIds.add(sid)
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (tableIds.length > 0 || loggedSessionIds.size > 0) {
+      await tx.gameSession.deleteMany({
+        where: {
+          OR: [
+            ...(tableIds.length > 0
+              ? [{ tournamentTableId: { in: tableIds } }]
+              : []),
+            ...(loggedSessionIds.size > 0
+              ? [{ id: { in: [...loggedSessionIds] } }]
+              : []),
+          ],
+        },
+      })
+    }
+    await tx.tournament.delete({ where: { id } })
+  })
+
+  return NextResponse.json({ deleted: true, id })
 }
