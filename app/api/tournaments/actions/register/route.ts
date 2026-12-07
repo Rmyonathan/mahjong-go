@@ -2,6 +2,10 @@ import { NextResponse } from "next/server"
 
 import { getSessionUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import {
+  createPendingRegistration,
+  hasPendingRegistration,
+} from "@/lib/tournaments/pending-registrations"
 import { resolveTournamentStaff } from "@/lib/tournaments/staff-ids"
 import { canAdministerTournament } from "@/lib/tournaments/staff"
 
@@ -93,6 +97,29 @@ export async function POST(request: Request) {
   let playerName = dbUser.name?.trim() || "Player"
   if (director && body.playerName?.trim()) {
     playerName = body.playerName.trim()
+  }
+
+  if (!director) {
+    const alreadyPending = await hasPendingRegistration(
+      tournamentId,
+      registeringUserId,
+    )
+    if (alreadyPending) {
+      return NextResponse.json(
+        { error: "Registration already submitted — waiting for admin approval" },
+        { status: 409 },
+      )
+    }
+    const requestRow = await createPendingRegistration({
+      tournamentId,
+      userId: registeringUserId,
+      playerName,
+    })
+    return NextResponse.json({
+      pending: true,
+      request: requestRow,
+      message: "Registration submitted — waiting for admin approval",
+    })
   }
 
   const entry = await prisma.tournamentEntry.create({

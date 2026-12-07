@@ -2,6 +2,9 @@ import { NextResponse } from "next/server"
 
 import { getSessionUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { listPendingRegistrations } from "@/lib/tournaments/pending-registrations"
+import { canAdministerTournament } from "@/lib/tournaments/staff"
+import { resolveTournamentStaff } from "@/lib/tournaments/staff-ids"
 import { buildTournamentDetailPayload } from "@/lib/tournaments/tournament-detail"
 import { parseTournamentSessionLogIds } from "@/lib/tournaments/session-log-ids"
 
@@ -75,7 +78,37 @@ export async function GET(_request: Request, { params }: Params) {
     sessionLogsById,
   })
 
-  return NextResponse.json({ tournament: detail })
+  const pendingList = await listPendingRegistrations(id).catch(() => [])
+  const staff = resolveTournamentStaff({
+    panitiaUserId: tournament.panitiaUserId,
+    wasitUserId: tournament.wasitUserId,
+    staff: tournament.staff,
+  })
+  const canAdmin = session
+    ? canAdministerTournament(
+        session.id,
+        session.role,
+        tournament.createdById,
+        staff.panitiaUserIds,
+      )
+    : false
+
+  return NextResponse.json({
+    tournament: {
+      ...detail,
+      myPendingRegistration: session
+        ? pendingList.some((p) => p.userId === session.id)
+        : false,
+      pendingRegistrations: canAdmin
+        ? pendingList.map((p) => ({
+            id: p.id,
+            userId: p.userId,
+            playerName: p.playerName,
+            createdAt: p.createdAt,
+          }))
+        : [],
+    },
+  })
 }
 
 /** Tournaments are permanent house records — no delete (use COMPLETED status later). */

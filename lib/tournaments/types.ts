@@ -172,6 +172,13 @@ export interface ApiTournamentHand {
   createdAt: string
 }
 
+export interface ApiTournamentPendingRegistration {
+  id: string
+  userId: string
+  playerName: string
+  createdAt: string
+}
+
 export interface ApiTournamentDetail {
   id: string
   createdById: string
@@ -206,6 +213,8 @@ export interface ApiTournamentDetail {
   tables: ApiTournamentTable[]
   hands: ApiTournamentHand[]
   myEntryId: string | null
+  myPendingRegistration?: boolean
+  pendingRegistrations?: ApiTournamentPendingRegistration[]
 }
 
 export function tournamentHandWinMethodLabel(

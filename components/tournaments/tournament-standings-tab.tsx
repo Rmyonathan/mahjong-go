@@ -65,6 +65,37 @@ export function TournamentStandingsTab({
   const [bulkReviving, setBulkReviving] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
   const [podiumOpen, setPodiumOpen] = useState(false)
+  const [approvalBusy, setApprovalBusy] = useState(false)
+  const [approvalError, setApprovalError] = useState<string | null>(null)
+
+  async function handleApproval(
+    action: "approve" | "reject" | "approve_all",
+    requestId?: string,
+  ) {
+    setApprovalBusy(true)
+    setApprovalError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/register-approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          action,
+          requestId,
+        }),
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setApprovalError(data.error ?? "Approval action failed")
+        return
+      }
+      onRefresh()
+    } catch {
+      setApprovalError("Network error")
+    } finally {
+      setApprovalBusy(false)
+    }
+  }
 
   const podiumData = useMemo(() => {
     if (tournament.status !== "COMPLETED") {
@@ -234,8 +265,11 @@ export function TournamentStandingsTab({
   const showRegister =
     Boolean(userId) &&
     !tournament.myEntryId &&
+    !tournament.myPendingRegistration &&
     tournament.status === "REGISTRATION" &&
     tournament.entryCount < tournament.maxPlayers
+
+  const pendingRegistrations = tournament.pendingRegistrations ?? []
 
   return (
     <div className="space-y-4">
@@ -269,12 +303,26 @@ export function TournamentStandingsTab({
         onClose={() => setPodiumOpen(false)}
       />
 
+      {tournament.myPendingRegistration && !tournament.myEntryId ? (
+        <div className="rounded-xl border border-jade-gold/50 bg-jade-gold/15 p-4">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-jade-ink">
+            Registration Pending Approval
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Your registration request has been submitted and is waiting for Admin / Panitia approval.
+          </p>
+        </div>
+      ) : null}
+
       {showRegister ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-jade-accent/30 bg-jade-soft/40 p-4">
           <p className="text-sm">
             Join this open — entry{" "}
             <span className="font-semibold">
               {formatTournamentFeeIdr(tournament.entryFeeIdr)}
+            </span>{" "}
+            <span className="text-xs text-muted-foreground">
+              (requires admin approval)
             </span>
           </p>
           <button
@@ -285,6 +333,62 @@ export function TournamentStandingsTab({
           >
             Register now
           </button>
+        </div>
+      ) : null}
+
+      {canAdminister && pendingRegistrations.length > 0 ? (
+        <div className="jade-card space-y-3 border-jade-gold/60 bg-jade-gold/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-jade-ink">
+                Pending Player Approvals ({pendingRegistrations.length})
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Approve players before they enter the tournament roster.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={approvalBusy}
+              onClick={() => void handleApproval("approve_all")}
+              className="tap-press h-9 rounded-full bg-jade-accent px-4 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-white disabled:opacity-50"
+            >
+              Approve All ({pendingRegistrations.length})
+            </button>
+          </div>
+          {approvalError ? (
+            <p className="font-mono text-[10px] uppercase text-jade-red">
+              {approvalError}
+            </p>
+          ) : null}
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {pendingRegistrations.map((req) => (
+              <li
+                key={req.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-jade-ink/15 bg-white px-3 py-2 text-xs"
+              >
+                <span className="truncate font-medium">{req.playerName}</span>
+                <div className="flex shrink-0 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={approvalBusy}
+                    onClick={() => void handleApproval("approve", req.id)}
+                    className="rounded-full bg-jade-accent px-2.5 py-1 font-mono text-[10px] uppercase text-white disabled:opacity-40"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={approvalBusy}
+                    onClick={() => void handleApproval("reject", req.id)}
+                    className="rounded-full border border-jade-red/40 px-2.5 py-1 font-mono text-[10px] uppercase text-jade-red disabled:opacity-40"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
