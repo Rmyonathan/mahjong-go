@@ -523,13 +523,21 @@ export function SiteHeader() {
                       Live{liveCount > 1 ? ` · ${liveCount}` : ""}
                     </span>
                   </Link>
-                ) : (
+                ) : isProUser || user?.role === "ADMIN" ? (
                   <Link
                     href="/schedule?create=1"
                     className="tap-press hidden h-10 items-center rounded-full bg-jade-accent px-4 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(22,121,76,0.55)] md:inline-flex"
                   >
                     + New Table
                   </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setProModalOpen(true)}
+                    className="tap-press hidden h-10 items-center rounded-full bg-jade-accent px-4 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(22,121,76,0.55)] md:inline-flex"
+                  >
+                    + New Table · Pro
+                  </button>
                 )}
 
                 <div className="relative hidden md:block" ref={userRef}>

@@ -20,7 +20,6 @@ import {
 } from "@/components/session/camera-scan-modal"
 import { SessionNewspaperButton } from "@/components/share/session-newspaper"
 import { ShareWinCardButton } from "@/components/share/win-story-card"
-import { getJadePayout } from "@/lib/mahjong/payout"
 import {
   formatPlainPoints,
   formatSignedPoints,
@@ -28,7 +27,6 @@ import {
 import { computeSessionAwards } from "@/lib/share/awards"
 import {
   WIND_META,
-  computePayoutDeltas,
   formatElapsed,
   roundBadge,
   type LiveHand,
@@ -758,6 +756,7 @@ function LiveSessionInner() {
         seats={session.seats}
         ruleset={session.scoringRuleset ?? "jade-hk"}
         roundWind={session.roundWind ?? "east"}
+        isTournamentChicken={Boolean(tournamentId) && session.scoringRuleset === "chicken"}
         onClose={() => setCameraScanOpen(false)}
         onConfirm={(hand) => {
           setCameraScanOpen(false)
@@ -768,18 +767,20 @@ function LiveSessionInner() {
         open={chickenWinOpen}
         seats={session.seats}
         busy={busy}
+        isTournamentChicken={Boolean(tournamentId)}
         onClose={() => setChickenWinOpen(false)}
         onLog={({ winnerSeatIndex, method, dealtBySeatIndex }) => {
-          const payout = getJadePayout(0)
-          const points =
-            method === "self-draw" ? payout.winnerSelfDraw : payout.winnerDiscard
-          const deltas = computePayoutDeltas({
-            seatCount: session.seats.length,
-            winnerSeatIndex,
-            method,
-            dealtBySeatIndex,
-            totalFan: 0,
-          })
+          const isTournament = Boolean(tournamentId)
+          const points = isTournament
+            ? method === "self-draw"
+              ? 2
+              : 1
+            : method === "self-draw"
+              ? 2000
+              : 1000
+          const deltas = session.seats.map((_, idx) =>
+            idx === winnerSeatIndex ? points : 0,
+          )
           void postHand({
             winnerSeatIndex,
             method,
@@ -1273,12 +1274,14 @@ function ChickenWinModal({
   open,
   seats,
   busy,
+  isTournamentChicken = false,
   onClose,
   onLog,
 }: {
   open: boolean
   seats: LiveSession["seats"]
   busy: boolean
+  isTournamentChicken?: boolean
   onClose: () => void
   onLog: (input: {
     winnerSeatIndex: number
@@ -1287,14 +1290,24 @@ function ChickenWinModal({
   }) => void
 }) {
   const [winnerIdx, setWinnerIdx] = useState(0)
+  const [method, setMethod] = useState<"self-draw" | "discard">("self-draw")
+  const [dealtIdx, setDealtIdx] = useState<number>(seats.length > 1 ? 1 : 0)
 
   useEffect(() => {
-    if (open) setWinnerIdx(0)
-  }, [open])
+    if (!open) return
+    setWinnerIdx(0)
+    setMethod("self-draw")
+    setDealtIdx(seats.length > 1 ? 1 : 0)
+  }, [open, seats.length])
 
   if (!open) return null
 
-  const payout = getJadePayout(0)
+  const zimoPts = isTournamentChicken ? 2 : 2000
+  const discardPts = isTournamentChicken ? 1 : 1000
+  const activePts = method === "self-draw" ? zimoPts : discardPts
+  const previewDeltas = seats.map((_, idx) =>
+    idx === winnerIdx ? activePts : 0,
+  )
 
   return (
     <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center sm:p-4">
@@ -1306,16 +1319,27 @@ function ChickenWinModal({
       />
       <div className="relative z-10 w-full max-w-md border-[2px] border-jade-ink bg-parchment p-5 shadow-[8px_8px_0_0_var(--jade-ink)]">
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-jade-accent">
-          Chicken Hand · 0 Faan
+          {isTournamentChicken
+            ? "Jade Chicken · +2 Zimo / +1 Discard (No Minus)"
+            : "Chicken Hand · +2.000 Zimo / +1.000 Discard (No Minus)"}
         </p>
-        <h2 className="mt-1 font-serif text-2xl">Who won?</h2>
+        <h2 className="mt-1 font-serif text-2xl">Quick Chicken Win</h2>
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+          1 · Winner
+        </p>
+        <div className="mt-1.5 grid grid-cols-2 gap-2">
           {seats.map((seat, idx) => (
             <button
               key={`${seat.wind}-${idx}`}
               type="button"
-              onClick={() => setWinnerIdx(idx)}
+              onClick={() => {
+                setWinnerIdx(idx)
+                if (dealtIdx === idx) {
+                  const fallback = seats.findIndex((_, i) => i !== idx)
+                  if (fallback >= 0) setDealtIdx(fallback)
+                }
+              }}
               className={cn(
                 "flex items-center gap-2 border-[2px] px-3 py-2.5 text-left transition",
                 winnerIdx === idx
@@ -1333,41 +1357,54 @@ function ChickenWinModal({
           ))}
         </div>
 
-        <div className="mt-4 space-y-2.5">
+        <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+          2 · Method
+        </p>
+        <div className="mt-1.5 grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={busy}
-            onClick={() =>
-              onLog({
-                winnerSeatIndex: winnerIdx,
-                method: "self-draw",
-                dealtBySeatIndex: null,
-              })
-            }
-            className="scan-cta h-13 w-full font-mono text-xs font-semibold uppercase tracking-[0.16em] disabled:opacity-40"
+            onClick={() => setMethod("self-draw")}
+            className={cn(
+              "h-11 border-[2px] font-mono text-xs font-semibold uppercase tracking-[0.12em]",
+              method === "self-draw"
+                ? "border-jade-accent bg-jade-accent text-white"
+                : "border-jade-ink bg-card text-jade-ink hover:bg-jade-soft",
+            )}
           >
-            Zimo (Self-draw) · +{formatPlainPoints(payout.winnerSelfDraw)}
+            Zimo · +{formatPlainPoints(zimoPts)}
           </button>
+          <button
+            type="button"
+            onClick={() => setMethod("discard")}
+            className={cn(
+              "h-11 border-[2px] font-mono text-xs font-semibold uppercase tracking-[0.12em]",
+              method === "discard"
+                ? "border-jade-accent bg-jade-accent text-white"
+                : "border-jade-ink bg-card text-jade-ink hover:bg-jade-soft",
+            )}
+          >
+            Discard · +{formatPlainPoints(discardPts)}
+          </button>
+        </div>
 
-          <div className="border-t border-jade-ink/20 pt-3">
-            <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-              Or Discard · Tap who dealt in (+{formatPlainPoints(payout.winnerDiscard)})
+        {method === "discard" ? (
+          <div className="mt-4">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+              3 · Who dealt in
             </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {seats.map((seat, idx) =>
                 idx === winnerIdx ? null : (
                   <button
                     key={`dealt-${seat.wind}-${idx}`}
                     type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      onLog({
-                        winnerSeatIndex: winnerIdx,
-                        method: "discard",
-                        dealtBySeatIndex: idx,
-                      })
-                    }
-                    className="h-11 border-[2px] border-jade-ink bg-card px-2 font-mono text-[11px] uppercase tracking-[0.1em] hover:bg-jade-red/10 hover:text-jade-red disabled:opacity-40"
+                    onClick={() => setDealtIdx(idx)}
+                    className={cn(
+                      "h-10 border-[2px] px-2 font-mono text-[11px] uppercase tracking-[0.1em]",
+                      dealtIdx === idx
+                        ? "border-jade-red bg-jade-red text-white"
+                        : "border-jade-ink bg-card text-jade-ink hover:bg-jade-soft",
+                    )}
                   >
                     {seat.nickname}
                   </button>
@@ -1375,15 +1412,53 @@ function ChickenWinModal({
               )}
             </div>
           </div>
-        </div>
+        ) : null}
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-4 h-10 w-full border-[2px] border-jade-ink bg-card font-mono text-[10px] uppercase tracking-[0.14em]"
-        >
-          Cancel
-        </button>
+        <ul className="mt-4 grid grid-cols-2 gap-1.5 border border-jade-ink/20 bg-card p-2.5">
+          {seats.map((seat, idx) => {
+            const d = previewDeltas[idx] ?? 0
+            return (
+              <li
+                key={`prev-${seat.wind}-${idx}`}
+                className="flex items-center justify-between gap-2 font-mono text-[11px]"
+              >
+                <span className="truncate">{seat.nickname}</span>
+                <span
+                  className={cn(
+                    d > 0 && "text-jade-accent",
+                    d < 0 && "text-jade-red",
+                  )}
+                >
+                  {formatSignedPoints(d)}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-12 w-full border-[2px] border-jade-ink bg-card font-mono text-[11px] uppercase tracking-[0.14em] sm:flex-1"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy || (method === "discard" && dealtIdx === winnerIdx)}
+            onClick={() =>
+              onLog({
+                winnerSeatIndex: winnerIdx,
+                method,
+                dealtBySeatIndex: method === "discard" ? dealtIdx : null,
+              })
+            }
+            className="scan-cta h-14 w-full font-mono text-xs font-semibold uppercase tracking-[0.16em] disabled:opacity-40 sm:h-12 sm:flex-[1.6]"
+          >
+            Log +{formatPlainPoints(activePts)}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -1416,7 +1491,9 @@ function StartSessionModal({
     if (!open) return
     setOrder(seatRows.map((s) => s.seatId))
     setError(null)
-  }, [open, seatRows])
+    // Only initialize when modal opens — do not reset on background poll
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   if (!open) return null
 
@@ -1427,13 +1504,11 @@ function StartSessionModal({
     { label: "Pei (北)", badge: "北" },
   ]
 
+  const hasDuplicates = new Set(order).size !== order.length
+
   function updateSlot(slotIdx: number, nextSeatId: string) {
     setOrder((prev) => {
       const copy = [...prev]
-      const existingIdx = copy.indexOf(nextSeatId)
-      if (existingIdx >= 0 && existingIdx !== slotIdx) {
-        copy[existingIdx] = copy[slotIdx]!
-      }
       copy[slotIdx] = nextSeatId
       return copy
     })
@@ -1507,6 +1582,11 @@ function StartSessionModal({
           })}
         </div>
 
+        {hasDuplicates ? (
+          <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-jade-red">
+            Pick a different player for each wind
+          </p>
+        ) : null}
         {error ? (
           <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-jade-red">
             {error}
@@ -1523,7 +1603,7 @@ function StartSessionModal({
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || hasDuplicates}
             onClick={() => void submit()}
             className="scan-cta h-12 w-full font-mono text-xs font-semibold uppercase tracking-[0.16em] disabled:opacity-50 sm:flex-[1.5]"
           >

@@ -31,7 +31,7 @@ export async function openTournamentTableLive(input: {
 }) {
   const tournament = await prisma.tournament.findUnique({
     where: { id: input.tournamentId },
-    select: { id: true, title: true },
+    select: { id: true, title: true, format: true },
   })
   if (!tournament) throw new Error("Tournament not found")
 
@@ -96,10 +96,12 @@ export async function openTournamentTableLive(input: {
   const session = await createGameSession({
     title,
     board: "advanced",
-    scoringRuleset: "JADE_HK",
+    scoringRuleset:
+      tournament.format === "JADE_CHICKEN" ? "CHICKEN" : "JADE_HK",
     seats,
     captainUserId: input.captainUserId,
     tournamentTableId: table.id,
+    allowDirectAssign: true,
   })
 
   const { appendTournamentSessionLogId } = await import(

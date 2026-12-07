@@ -3,6 +3,7 @@ import type { MeetBoardType, MeetVisibility } from "@prisma/client"
 
 import { getSessionUser, requireUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isProMembership } from "@/lib/membership"
 import {
   DEFAULT_MEET_FEE_IDR,
   DEFAULT_MEET_LOCATION,
@@ -99,6 +100,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Account not found" }, { status: 404 })
   }
 
+  if (hostRow.role !== "ADMIN" && !isProMembership(hostRow)) {
+    return NextResponse.json(
+      { error: "Pro membership required to create a table" },
+      { status: 403 },
+    )
+  }
+
   const scanLimit = resolveScanLimitForUser(hostRow)
   const isClub = hostRow.role === "ADMIN"
   let isCertifiedMentor = isClub
@@ -138,9 +146,7 @@ export async function POST(request: Request) {
     maxSeats,
     tables,
     feeIdr,
-    proEarlyBirdUntil: body.proEarlyBirdUntil
-      ? new Date(body.proEarlyBirdUntil)
-      : null,
+    proEarlyBirdUntil: null,
     proOnly: isClub ? Boolean(body.proOnly) : false,
     visibility,
     inviteCode,

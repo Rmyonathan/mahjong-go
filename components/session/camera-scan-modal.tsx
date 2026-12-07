@@ -64,6 +64,7 @@ export function CameraScanModal({
   onConfirm,
   ruleset: lockedRuleset,
   roundWind: tableRoundWind = "east",
+  isTournamentChicken = false,
 }: {
   open: boolean
   seats: LiveSeat[]
@@ -73,6 +74,8 @@ export function CameraScanModal({
   ruleset?: RuleVariant
   /** Current table round wind (Tong -> Nan -> Xi -> Pei) */
   roundWind?: LiveWind
+  /** True for Jade Chicken tournament tables (+2 Zimo / +1 Discard, no minus) */
+  isTournamentChicken?: boolean
 }) {
   const [step, setStep] = useState<Step>("viewfinder")
   const [error, setError] = useState<string | null>(null)
@@ -130,22 +133,36 @@ export function CameraScanModal({
   )
 
   const winnerPoints = useMemo(() => {
+    if (ruleset === "chicken") {
+      if (isTournamentChicken) return method === "self-draw" ? 2 : 1
+      return method === "self-draw" ? 2000 : 1000
+    }
     return method === "self-draw"
       ? payout.winnerSelfDraw
       : payout.winnerDiscard
-  }, [method, payout])
+  }, [ruleset, isTournamentChicken, method, payout])
 
-  const deltas = useMemo(
-    () =>
-      computePayoutDeltas({
-        seatCount: seats.length,
-        winnerSeatIndex,
-        method,
-        dealtBySeatIndex: method === "discard" ? dealtBySeatIndex : null,
-        totalFan: score.totalFan,
-      }),
-    [seats.length, winnerSeatIndex, method, dealtBySeatIndex, score.totalFan],
-  )
+  const deltas = useMemo(() => {
+    if (ruleset === "chicken") {
+      return seats.map((_, idx) => (idx === winnerSeatIndex ? winnerPoints : 0))
+    }
+    return computePayoutDeltas({
+      seatCount: seats.length,
+      winnerSeatIndex,
+      method,
+      dealtBySeatIndex: method === "discard" ? dealtBySeatIndex : null,
+      totalFan: score.totalFan,
+    })
+  }, [
+    ruleset,
+    isTournamentChicken,
+    seats,
+    winnerSeatIndex,
+    winnerPoints,
+    method,
+    dealtBySeatIndex,
+    score.totalFan,
+  ])
 
   async function runScan(file: File) {
     setError(null)

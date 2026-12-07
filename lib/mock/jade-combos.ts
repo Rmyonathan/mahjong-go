@@ -1,4 +1,4 @@
-export type ComboPointBucket = "1" | "3" | "4" | "6" | "10"
+export type ComboPointBucket = "1" | "3" | "4" | "7" | "10"
 
 export interface HouseComboPattern {
   id: string
@@ -17,7 +17,7 @@ export const COMBO_POINT_FILTERS: { id: ComboPointBucket | "all"; label: string 
     { id: "1", label: "1 Faan" },
     { id: "3", label: "3 Faan" },
     { id: "4", label: "4 Faan" },
-    { id: "6", label: "6 Faan" },
+    { id: "7", label: "7 Faan" },
     { id: "10", label: "10+ Faan" },
   ]
 
@@ -25,7 +25,7 @@ function bucketFor(points: number): ComboPointBucket {
   if (points <= 1) return "1"
   if (points === 3) return "3"
   if (points === 4) return "4"
-  if (points <= 6) return "6"
+  if (points <= 7) return "7"
   return "10"
 }
 
@@ -170,7 +170,7 @@ export const HOUSE_COMBO_PATTERNS: HouseComboPattern[] = [
   pattern({
     id: "full-flush",
     name: "Flush (Qing Yi Se)",
-    points: 6,
+    points: 7,
     description: "Seluruh 14 tile dari 1 suit angka, tanpa Honor.",
     exampleTileIds: [
       "bamboo-1",
@@ -182,6 +182,19 @@ export const HOUSE_COMBO_PATTERNS: HouseComboPattern[] = [
       "bamboo-9",
       ...pung("bamboo-4"),
       ...pair("bamboo-6"),
+    ],
+  }),
+  pattern({
+    id: "full-flower-set",
+    name: "Bunga 1-2-3-4 Sewarna",
+    points: 4,
+    description:
+      "Lengkap 4 Bunga (Plum–Bambu) atau 4 Musim (Semi–Dingin) sewarna. +4 Faan.",
+    exampleTileIds: [
+      "flower-plum",
+      "flower-orchid",
+      "flower-chrysanthemum",
+      "flower-bamboo",
     ],
   }),
   pattern({

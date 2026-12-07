@@ -14,7 +14,12 @@ import {
 } from "@/lib/tournaments/rules-pdf-url"
 
 function parseFormat(value: unknown): TournamentFormat | null {
-  if (value === "POINTS_RACE" || value === "KNOCKOUT" || value === "HYBRID_KO") {
+  if (
+    value === "POINTS_RACE" ||
+    value === "KNOCKOUT" ||
+    value === "HYBRID_KO" ||
+    value === "JADE_CHICKEN"
+  ) {
     return value
   }
   return null

@@ -24,8 +24,8 @@ const PRO_BENEFITS = [
     detail: `Hosted tables stay open up to ${LIVE_SESSION_HOURS_PRO}h instead of ${LIVE_SESSION_HOURS_FREE}h auto-end.`,
   },
   {
-    title: "2-hour early-bird seats + waitlist priority",
-    detail: "Lock seats on popular club tables before Free members and get priority waitlist bumps.",
+    title: "Host tables + priority waitlist",
+    detail: "Open and host your own club/private tables and get priority waitlist bumps.",
   },
   {
     title: "Full session archive & search",

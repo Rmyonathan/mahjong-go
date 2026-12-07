@@ -15,7 +15,6 @@ import { ProPerkModal } from "@/components/schedule/pro-perk-modal"
 import {
   buildScheduleDateStrip,
   extractInviteCode,
-  formatCountdown,
   formatFeeIdr,
   meetMatchesYmd,
   readSavedInviteCodes,
@@ -449,10 +448,10 @@ function SchedulePageInner() {
             {viewer ? (
               <button
                 type="button"
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex h-10 items-center rounded-full bg-jade-accent px-4 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(22,121,76,0.55)]"
+                onClick={() => (isPro ? setCreateOpen(true) : setProOpen(true))}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-jade-accent px-4 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(22,121,76,0.55)]"
               >
-                {isAdmin ? "+ Create Schedule" : "+ My table"}
+                {isAdmin ? "+ Create Schedule" : isPro ? "+ My table" : "+ My table · Pro"}
               </button>
             ) : null}
           </div>
@@ -733,7 +732,7 @@ function SchedulePageInner() {
       />
 
       <CreateMeetModal
-        open={createOpen}
+        open={createOpen && isPro}
         onClose={() => setCreateOpen(false)}
         onCreated={() => void refresh()}
         isClubOwner={isAdmin}
@@ -793,12 +792,7 @@ function MeetCard({
   onManaged: () => void
   onScout: (playerId: string) => void
 }) {
-  const remaining = meet.proEarlyBirdUntil
-    ? Math.max(0, new Date(meet.proEarlyBirdUntil).getTime() - now)
-    : 0
-  const earlyBirdActive = remaining > 0
-  const locked =
-    (meet.proOnly || earlyBirdActive) && !isPro
+  const locked = Boolean(meet.proOnly && !isPro)
   const youConfirmed = meet.yourBooking?.status === "CONFIRMED"
   const youPending = meet.yourBooking?.status === "PENDING"
   const youWaiting = meet.yourBooking?.status === "WAITLIST"
@@ -905,10 +899,6 @@ function MeetCard({
       {meet.proOnly ? (
         <div className="border-b border-jade-ink/10 bg-jade-gold px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-jade-ink">
           ★ Pro only
-        </div>
-      ) : earlyBirdActive ? (
-        <div className="border-b border-jade-ink/10 bg-jade-gold px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-jade-ink">
-          ★ Pro early-bird access ({formatCountdown(remaining)} left)
         </div>
       ) : null}
 
@@ -1128,7 +1118,7 @@ function MeetCard({
               onClick={onLocked}
               className="inline-flex h-11 items-center justify-center rounded-full border border-[#102A20]/15 bg-[#F6F4EE] px-4 text-sm font-semibold"
             >
-              {meet.proOnly ? "🔒 Pro only" : "🔒 Pro early-bird only"}
+              🔒 Pro only
             </button>
           ) : meet.isFull ? (
             youWaiting ? (

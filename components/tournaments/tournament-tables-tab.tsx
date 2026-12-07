@@ -2,15 +2,40 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
+import {
+  ChampionPodiumModal,
+  type FinalWinLogItem,
+  type PodiumEntry,
+} from "@/components/tournaments/champion-podium-modal"
+import {
+  RoundSummaryModal,
+  type RoundSummaryData,
+} from "@/components/tournaments/round-summary-modal"
 import { TournamentHandLogModal } from "@/components/tournaments/tournament-hand-log-modal"
+import { UndiTableModal } from "@/components/tournaments/undi-table-modal"
 import { knockoutRoundLabel } from "@/lib/tournaments/bracket-labels"
 import { isFinalKoRound } from "@/lib/tournaments/ko-finals"
 import { advancingEntryIdsForTable } from "@/lib/tournaments/round-table-scores"
 import { BYE_SEAT_LABEL } from "@/lib/tournaments/table-roll"
-import type { ApiTournamentDetail, ApiTournamentTable } from "@/lib/tournaments/types"
+import {
+  isKnockoutTournamentFormat,
+  type ApiTournamentDetail,
+  type ApiTournamentTable,
+} from "@/lib/tournaments/types"
 import { cn } from "@/lib/utils"
+
+function formatWinClock(iso: string | null) {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+}
 
 export function TournamentTablesTab({
   tournament,
@@ -28,9 +53,16 @@ export function TournamentTablesTab({
   const [error, setError] = useState<string | null>(null)
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
   const [logOpen, setLogOpen] = useState(false)
+  const [podiumOpen, setPodiumOpen] = useState(false)
+  const [podiumEntries, setPodiumEntries] = useState<PodiumEntry[]>([])
+  const [podiumWinLogs, setPodiumWinLogs] = useState<FinalWinLogItem[]>([])
+  const [roundSummary, setRoundSummary] = useState<RoundSummaryData | null>(null)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [undiRound, setUndiRound] = useState<number | null>(null)
+  const [undiOpen, setUndiOpen] = useState(false)
 
-  const isKo =
-    tournament.format === "KNOCKOUT" || tournament.format === "HYBRID_KO"
+  const isKo = isKnockoutTournamentFormat(tournament.format)
+  const isJadeChicken = tournament.format === "JADE_CHICKEN"
   const advancePerTable = Math.min(
     2,
     Math.max(1, tournament.koAdvancePerTable ?? 1),
@@ -40,28 +72,64 @@ export function TournamentTablesTab({
     tournament.maxPlayers,
   )
   const liveRound = tournament.currentRound
-  const liveRoundLabel = isKo
-    ? knockoutRoundLabel(liveRound, registeredCount, advancePerTable)
-    : `Round ${liveRound}`
   const roundTables = useMemo(
     () =>
       tournament.tables.filter((table) => table.roundNumber === liveRound),
     [tournament.tables, liveRound],
   )
+  const liveRoundLabel = isKo
+    ? knockoutRoundLabel(
+        liveRound,
+        registeredCount,
+        advancePerTable,
+        roundTables.length || undefined,
+        tournament.format,
+      )
+    : `Round ${liveRound}`
+  const revivedCount = useMemo(
+    () => tournament.entries.filter((e) => e.status === "REVIVED").length,
+    [tournament.entries],
+  )
+  const isCurrentRoundRevival = useMemo(() => {
+    if (roundTables.length === 0) return false
+    const revivedIds = new Set(
+      tournament.entries.filter((e) => e.status === "REVIVED").map((e) => e.id),
+    )
+    const seatedIds = roundTables.flatMap((t) =>
+      t.seats.map((s) => s.entryId).filter((id): id is string => Boolean(id)),
+    )
+    return seatedIds.length > 0 && seatedIds.every((id) => revivedIds.has(id))
+  }, [roundTables, tournament.entries])
+
+  const singleTablePlayerCount =
+    roundTables.length === 1
+      ? roundTables[0]!.seats.filter((s) => Boolean(s.entryId)).length
+      : 0
   const isLiveFinal =
     isKo &&
-    isFinalKoRound(
-      liveRound,
-      roundTables.length,
-      registeredCount,
-      advancePerTable,
-    )
+    !isCurrentRoundRevival &&
+    (isJadeChicken
+      ? liveRound >= 3 ||
+        (roundTables.length > 0 && roundTables.length <= 4 && liveRound > 1) ||
+        roundTables.length === 1
+      : isFinalKoRound(
+          liveRound,
+          roundTables.length,
+          registeredCount,
+          advancePerTable,
+        ) ||
+        (roundTables.length === 1 &&
+          singleTablePlayerCount >= 2 &&
+          singleTablePlayerCount <= 4 &&
+          (liveRound > 1 || tournament.entryCount <= 4)))
   const closeKoLabel = isLiveFinal
     ? "Close final & podium"
     : "Close KO round & roll"
-  const openLiveCount = roundTables.filter((table) => table.liveSessionId).length
-  const allLiveLogsClosed =
-    roundTables.length > 0 && openLiveCount === 0
+  const openTables = roundTables.filter(
+    (table) => table.status !== "FINISHED" || Boolean(table.liveSessionId),
+  )
+  const allTablesClosed =
+    roundTables.length > 0 && openTables.length === 0
   const tournamentOpen = tournament.status !== "COMPLETED"
 
   const selectedTable: ApiTournamentTable | null =
@@ -69,7 +137,88 @@ export function TournamentTablesTab({
     roundTables[0] ??
     null
 
-  async function rollTables(advanceRound: boolean) {
+  const roundTargetPoints = isJadeChicken
+    ? isLiveFinal
+      ? 6
+      : 5
+    : 0
+
+  const selectedTableAnalysis = useMemo(() => {
+    if (!selectedTable) {
+      return {
+        reachedAt: new Map<string, string>(),
+        winLogs: [] as FinalWinLogItem[],
+      }
+    }
+    const tableHands = tournament.hands
+      .filter((h) => h.tableId === selectedTable.id)
+      .sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+          a.handNumber - b.handNumber,
+      )
+    const cumScores = new Map<string, number>()
+    const reachedAt = new Map<string, string>()
+    const winLogs: FinalWinLogItem[] = []
+
+    for (const h of tableHands) {
+      for (const d of h.deltas) {
+        if (!d.entryId) continue
+        const next = (cumScores.get(d.entryId) ?? 0) + d.delta
+        cumScores.set(d.entryId, next)
+        if (
+          d.delta > 0 &&
+          roundTargetPoints > 0 &&
+          next >= roundTargetPoints &&
+          !reachedAt.has(d.entryId)
+        ) {
+          reachedAt.set(d.entryId, h.createdAt)
+        }
+      }
+      if (h.winnerEntryId) {
+        const cum = cumScores.get(h.winnerEntryId) ?? 0
+        winLogs.push({
+          handId: h.id,
+          handNumber: h.handNumber,
+          winnerName: h.winnerName ?? "Player",
+          winMethod: h.winMethod,
+          points: h.points,
+          cumulativeScore: cum,
+          reachedTarget: roundTargetPoints > 0 && cum >= roundTargetPoints,
+          createdAt: h.createdAt,
+        })
+      }
+    }
+    return { reachedAt, winLogs }
+  }, [selectedTable, tournament.hands, roundTargetPoints])
+
+  const undiTables = useMemo(() => {
+    const r = undiRound ?? liveRound
+    return tournament.tables
+      .filter((t) => t.roundNumber === r)
+      .sort((a, b) => a.tableNumber - b.tableNumber)
+  }, [tournament.tables, undiRound, liveRound])
+
+  useEffect(() => {
+    if (tournament.status !== "COMPLETED") return
+    const finished = tournament.entries
+      .filter((e) => e.finishPlace != null && e.finishPlace <= 4)
+      .sort((a, b) => (a.finishPlace ?? 9) - (b.finishPlace ?? 9))
+    if (finished.length > 0 && podiumEntries.length === 0) {
+      setPodiumEntries(
+        finished.map((e) => ({
+          entryId: e.id,
+          playerName: e.playerName,
+          place: e.finishPlace ?? 1,
+          score: e.score,
+          reachedTargetAt: null,
+          lastWinAt: null,
+        })),
+      )
+    }
+  }, [tournament.status, tournament.entries, podiumEntries.length])
+
+  async function rollTables(advanceRound: boolean, revivalOnly = false) {
     setPending(true)
     setError(null)
     try {
@@ -80,11 +229,40 @@ export function TournamentTablesTab({
           tournamentId: tournament.id,
           advanceRound,
           finishPreviousRound: true,
+          revivalOnly,
+        }),
+      })
+      const data = (await response.json()) as { error?: string; round?: number }
+      if (!response.ok) {
+        setError(data.error ?? "Roll failed")
+        return
+      }
+      onRefresh()
+      setUndiRound(data.round ?? liveRound)
+      setUndiOpen(true)
+    } catch {
+      setError("Network error")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function closeOrReopenTable(tableId: string, reopen = false) {
+    setPending(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/close-table`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          tableId,
+          reopen,
         }),
       })
       const data = (await response.json()) as { error?: string }
       if (!response.ok) {
-        setError(data.error ?? "Roll failed")
+        setError(data.error ?? "Could not update table status")
         return
       }
       onRefresh()
@@ -107,12 +285,62 @@ export function TournamentTablesTab({
           roundNumber: liveRound,
         }),
       })
-      const data = (await response.json()) as { error?: string }
+      const data = (await response.json()) as {
+        error?: string
+        final?: boolean
+        nextRound?: number
+        rolledTables?: number
+        podium?: PodiumEntry[]
+        roundSummary?: Omit<RoundSummaryData, "rolledTablesCount" | "nextRound">
+      }
       if (!response.ok) {
         setError(data.error ?? "Could not advance round")
         return
       }
       onRefresh()
+      if (data.final && data.podium && data.podium.length > 0) {
+        const roundTableIds = new Set(roundTables.map((t) => t.id))
+        const roundHands = tournament.hands
+          .filter((h) => roundTableIds.has(h.tableId))
+          .sort(
+            (a, b) =>
+              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+              a.handNumber - b.handNumber,
+          )
+        const cum = new Map<string, number>()
+        const allWinLogs: FinalWinLogItem[] = []
+        const target = isJadeChicken ? 6 : 0
+        for (const h of roundHands) {
+          for (const d of h.deltas) {
+            if (!d.entryId) continue
+            cum.set(d.entryId, (cum.get(d.entryId) ?? 0) + d.delta)
+          }
+          if (h.winnerEntryId) {
+            const c = cum.get(h.winnerEntryId) ?? 0
+            allWinLogs.push({
+              handId: h.id,
+              handNumber: h.handNumber,
+              winnerName: `T${h.tableNumber} · ${h.winnerName ?? "Player"}`,
+              winMethod: h.winMethod,
+              points: h.points,
+              cumulativeScore: c,
+              reachedTarget: target > 0 && c >= target,
+              createdAt: h.createdAt,
+            })
+          }
+        }
+        setPodiumEntries(data.podium)
+        setPodiumWinLogs(allWinLogs)
+        setPodiumOpen(true)
+      } else if (data.roundSummary) {
+        setRoundSummary({
+          ...data.roundSummary,
+          rolledTablesCount: data.rolledTables ?? 0,
+          nextRound: data.nextRound ?? liveRound + 1,
+        })
+        setUndiRound(data.nextRound ?? liveRound + 1)
+        setSummaryOpen(true)
+      }
     } catch {
       setError("Network error")
     } finally {
@@ -266,6 +494,13 @@ export function TournamentTablesTab({
                   label="Roll next round"
                 />
               ) : null}
+              {revivedCount >= 2 ? (
+                <AdminToolButton
+                  disabled={pending}
+                  onClick={() => void rollTables(false, true)}
+                  label={`Roll Revival Round (${revivedCount} → Top 4)`}
+                />
+              ) : null}
             </div>
           </div>
         ) : (
@@ -281,29 +516,33 @@ export function TournamentTablesTab({
   return (
     <div className="space-y-4">
       {roundTables.length > 0 ? (
-        <p className="rounded-xl border border-[#102A20]/10 bg-white px-3 py-2 text-xs text-muted-foreground">
+        <div className="rounded-xl border border-[#102A20]/10 bg-white px-3 py-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{liveRoundLabel}</span>
-          : {roundTables.length} table
-          {roundTables.length === 1 ? "" : "s"} ·{" "}
-          {openLiveCount > 0
-            ? `${openLiveCount} live log${openLiveCount === 1 ? "" : "s"} still open`
-            : "no live logs open (wasit ended or not started)"}
-          {allLiveLogsClosed && canAdminister ? (
-            <span className="mt-1 block font-medium text-foreground">
-              Every table log is closed — when play is done, use{" "}
-              <span className="font-semibold">
-                {isKo ? "Close KO round & roll" : "Close KO round"}
-              </span>
-              . Reopen any table with{" "}
-              <span className="font-semibold">Open live table</span> if someone
-              ended early by mistake.
-            </span>
-          ) : allLiveLogsClosed ? (
-            <span className="mt-1 block">
-              All live logs closed — panitia advances the round when ready.
+          {roundTargetPoints > 0 ? (
+            <span className="ml-2 rounded-full bg-jade-soft px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-jade-accent">
+              Target {roundTargetPoints} HU · Fastest Wins
             </span>
           ) : null}
-        </p>
+          <span className="ml-2">
+            · {roundTables.length} table{roundTables.length === 1 ? "" : "s"} ·{" "}
+            {openTables.length > 0
+              ? `${openTables.length} still open (${openTables.map((t) => `T${t.tableNumber}`).join(", ")})`
+              : "all tables closed"}
+          </span>
+          {!allTablesClosed && canAdminister ? (
+            <span className="mt-1 block text-jade-red">
+              Close every table before advancing to the next round.
+            </span>
+          ) : allTablesClosed && canAdminister && tournamentOpen ? (
+            <span className="mt-1 block font-medium text-jade-accent">
+              Every table is closed — ready to{" "}
+              <span className="font-semibold">
+                {isKo ? closeKoLabel : "Roll next round"}
+              </span>
+              .
+            </span>
+          ) : null}
+        </div>
       ) : null}
       {canAdminister ? (
         <div className="flex flex-wrap gap-2">
@@ -314,18 +553,48 @@ export function TournamentTablesTab({
           />
           {!isKo ? (
             <AdminToolButton
-              disabled={pending}
+              disabled={pending || !allTablesClosed}
               onClick={() => void rollTables(true)}
               label="Roll next round"
             />
           ) : (
             <AdminToolButton
-              disabled={pending}
+              disabled={pending || !allTablesClosed || !tournamentOpen}
               onClick={() => void closeKoRoundAndRoll()}
-              label={closeKoLabel}
+              label={
+                isCurrentRoundRevival
+                  ? "Close Revival & roll Top 16 (Pas 4)"
+                  : closeKoLabel
+              }
               primary
             />
           )}
+          <AdminToolButton
+            disabled={pending}
+            onClick={() => {
+              setUndiRound(liveRound)
+              setUndiOpen(true)
+            }}
+            label="Undi Animation"
+          />
+          {tournament.status === "COMPLETED" && podiumEntries.length > 0 ? (
+            <AdminToolButton
+              disabled={pending}
+              onClick={() => {
+                setPodiumWinLogs(selectedTableAnalysis.winLogs)
+                setPodiumOpen(true)
+              }}
+              label="View Champion Podium"
+              primary
+            />
+          ) : null}
+          {revivedCount >= 2 && !isCurrentRoundRevival ? (
+            <AdminToolButton
+              disabled={pending}
+              onClick={() => void rollTables(true, true)}
+              label={`Roll Revival Round (${revivedCount} → Top 4)`}
+            />
+          ) : null}
         </div>
       ) : null}
       {error ? <ErrorLine message={error} /> : null}
@@ -349,6 +618,9 @@ export function TournamentTablesTab({
                   table.roundNumber,
                   registeredCount,
                   advancePerTable,
+                  roundTables.length || undefined,
+                  tournament.format,
+                  isCurrentRoundRevival,
                 )
               : `R${table.roundNumber}`}{" "}
             <span className="opacity-80">· {table.status}</span>
@@ -366,6 +638,9 @@ export function TournamentTablesTab({
                     selectedTable.roundNumber,
                     registeredCount,
                     advancePerTable,
+                    roundTables.length || undefined,
+                    tournament.format,
+                    isCurrentRoundRevival,
                   )
                 : `Round ${selectedTable.roundNumber}`}
             </h3>
@@ -408,8 +683,13 @@ export function TournamentTablesTab({
                     )}
                   </span>
                   <span className="font-mono text-xs">
-                    {points} pts
-                    {showRoundScore ? (
+                    {points}
+                    {roundTargetPoints > 0 ? `/${roundTargetPoints}` : ""} pts
+                    {seat.entryId && selectedTableAnalysis.reachedAt.get(seat.entryId) ? (
+                      <span className="ml-1.5 rounded bg-jade-gold/30 px-1.5 py-0.5 text-[10px] font-semibold text-jade-ink">
+                        ★ {formatWinClock(selectedTableAnalysis.reachedAt.get(seat.entryId) ?? null)}
+                      </span>
+                    ) : showRoundScore ? (
                       <span className="ml-1 text-muted-foreground">table</span>
                     ) : null}
                   </span>
@@ -440,15 +720,70 @@ export function TournamentTablesTab({
               ))}
             </ul>
           ) : null}
+          {selectedTableAnalysis.winLogs.length > 0 ? (
+            <div className="mt-4 rounded-xl border border-jade-ink/12 bg-parchment/60 p-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                Waktu Hand Win Log · Table {selectedTable.tableNumber}
+              </p>
+              <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto pr-1">
+                {selectedTableAnalysis.winLogs.map((w) => (
+                  <li
+                    key={w.handId}
+                    className={cn(
+                      "flex items-center justify-between rounded px-2.5 py-1 text-xs",
+                      w.reachedTarget
+                        ? "bg-jade-gold/20 font-medium"
+                        : "bg-white",
+                    )}
+                  >
+                    <span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        #{w.handNumber}
+                      </span>{" "}
+                      · {w.winnerName}{" "}
+                      <span className="font-mono text-[10px] text-jade-accent">
+                        ({w.winMethod === "SELF_DRAW" ? "Zimo +2" : "Discard +1"} →{" "}
+                        {w.cumulativeScore}
+                        {roundTargetPoints > 0 ? `/${roundTargetPoints}` : ""})
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {formatWinClock(w.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {tournamentOpen ? (
             <p className="mt-3 text-xs text-muted-foreground">
-              <span className="font-medium">End table log</span> (in live view)
-              only saves the session — keep playing until the round is done. Use{" "}
-              <span className="font-medium">{closeKoLabel}</span> when the whole
-              stage (e.g. Final) is finished.
+              When this table finishes playing, click{" "}
+              <span className="font-medium">Close table</span>. All tables in
+              the round must be closed before{" "}
+              <span className="font-medium">{closeKoLabel}</span>.
             </p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
+            {canLogHands && tournamentOpen && selectedTable.status !== "FINISHED" ? (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void closeOrReopenTable(selectedTable.id, false)}
+                className="tap-press h-11 rounded-full border-[2px] border-jade-ink bg-jade-ink px-5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-white disabled:opacity-50"
+              >
+                Close table
+              </button>
+            ) : null}
+            {canAdminister && tournamentOpen && selectedTable.status === "FINISHED" ? (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void closeOrReopenTable(selectedTable.id, true)}
+                className="tap-press h-11 rounded-full border border-jade-ink px-5 font-mono text-[10px] uppercase tracking-[0.14em] disabled:opacity-50"
+              >
+                Reopen table
+              </button>
+            ) : null}
             {canLogHands && tournamentOpen ? (
               <button
                 type="button"
@@ -474,7 +809,9 @@ export function TournamentTablesTab({
                   onClick={() => setLogOpen(true)}
                   className="tap-press h-11 rounded-full border border-jade-accent/50 bg-jade-soft px-5 font-mono text-[10px] uppercase tracking-[0.14em] text-jade-accent disabled:opacity-50"
                 >
-                  Quick log (scan or calculator)
+                  {isJadeChicken
+                    ? "Quick log (Chicken Hand)"
+                    : "Quick log (scan or calculator)"}
                 </button>
                 <button
                   type="button"
@@ -513,12 +850,44 @@ export function TournamentTablesTab({
       <TournamentHandLogModal
         open={logOpen}
         table={selectedTable}
+        isChicken={isJadeChicken}
         onClose={() => setLogOpen(false)}
         onLogged={() => {
           setLogOpen(false)
           onRefresh()
         }}
         tournamentId={tournament.id}
+      />
+
+      <RoundSummaryModal
+        open={summaryOpen}
+        summary={roundSummary}
+        onClose={() => setSummaryOpen(false)}
+        onPlayUndi={() => setUndiOpen(true)}
+      />
+
+      <UndiTableModal
+        open={undiOpen}
+        roundLabel={
+          isKo
+            ? knockoutRoundLabel(
+                undiRound ?? liveRound,
+                registeredCount,
+                advancePerTable,
+              )
+            : `Round ${undiRound ?? liveRound}`
+        }
+        tables={undiTables}
+        onClose={() => setUndiOpen(false)}
+      />
+
+      <ChampionPodiumModal
+        open={podiumOpen}
+        tournamentTitle={tournament.title}
+        podium={podiumEntries}
+        winLogs={podiumWinLogs}
+        targetPoints={isJadeChicken ? 6 : undefined}
+        onClose={() => setPodiumOpen(false)}
       />
     </div>
   )

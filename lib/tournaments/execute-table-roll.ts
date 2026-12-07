@@ -36,6 +36,7 @@ export async function executeTableRoll(
     eligible: RollEligibleEntry[]
     finishRoundNumber?: number
     allowReplaceEmptyRound: boolean
+    revivalOnly?: boolean
   },
 ) {
   const {
@@ -48,6 +49,7 @@ export async function executeTableRoll(
     eligible,
     finishRoundNumber,
     allowReplaceEmptyRound,
+    revivalOnly,
   } = input
 
   if (eligible.length < 2) {
@@ -111,13 +113,15 @@ export async function executeTableRoll(
     tableNumber++
   }
 
-  await tx.tournamentEntry.updateMany({
-    where: {
-      id: { in: eligible.map((entry) => entry.id) },
-      status: "REGISTERED",
-    },
-    data: { status: "ACTIVE" },
-  })
+  if (!revivalOnly) {
+    await tx.tournamentEntry.updateMany({
+      where: {
+        id: { in: eligible.map((entry) => entry.id) },
+        status: "REGISTERED",
+      },
+      data: { status: "ACTIVE" },
+    })
+  }
 
   await tx.tournament.update({
     where: { id: tournamentId },
@@ -130,11 +134,11 @@ export async function executeTableRoll(
   return created
 }
 
+/** Active KO survivors (excludes REVIVED so revived players play their own Revival round first). */
 export function koSurvivorEntries(entries: TournamentEntry[]) {
   return entries.filter(
     (entry) =>
       entry.status === "ACTIVE" ||
-      entry.status === "REVIVED" ||
       entry.status === "CHAMPION",
   )
 }

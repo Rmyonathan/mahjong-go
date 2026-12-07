@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 
 import { getSessionUser, requireUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isProMembership } from "@/lib/membership"
 import { userCanLaunchMeetLive } from "@/lib/schedule/meet-service"
 import {
   createGameSession,
@@ -77,6 +78,17 @@ export async function POST(request: Request) {
           session: serializeSession(existing),
           resumed: true,
         })
+      }
+    } else if (user.role !== "ADMIN") {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { role: true, membershipTier: true, proExpiresAt: true },
+      })
+      if (!dbUser || !isProMembership(dbUser)) {
+        return NextResponse.json(
+          { error: "Pro membership required to create a table" },
+          { status: 403 },
+        )
       }
     }
 

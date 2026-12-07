@@ -6,6 +6,7 @@ import { TournamentRulesPdfPanel } from "@/components/tournaments/tournament-rul
 import { TournamentRulesUpload } from "@/components/tournaments/tournament-rules-upload"
 import { resolveRulesPdfLink } from "@/lib/tournaments/rules-pdf-url"
 import {
+  isKnockoutTournamentFormat,
   tournamentFormatBlurb,
   type ApiTournamentFormat,
 } from "@/lib/tournaments/types"
@@ -187,12 +188,27 @@ export function CreateTournamentModal({
                   ["POINTS_RACE", "Points race"],
                   ["KNOCKOUT", "Knockout"],
                   ["HYBRID_KO", "Hybrid KO"],
+                  ["JADE_CHICKEN", "Jade Chicken"],
                 ] as const
               ).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setFormat(id)}
+                  onClick={() => {
+                    setFormat(id)
+                    if (id === "JADE_CHICKEN") {
+                      setMaxPlayers(48)
+                      setKoAdvancePerTable(1)
+                      setRevivalEnabled(true)
+                      setRevivalFeeIdr(100000)
+                      setMaxRevivalsPerPlayer(1)
+                      if (!prizePoolText.trim()) {
+                        setPrizePoolText(
+                          "Juara 1: Rp 1.500.000 · Juara 2: Rp 1.250.000 · Juara 3: Rp 750.000 · Juara 4: Rp 500.000",
+                        )
+                      }
+                    }
+                  }}
                   className={cn(
                     "rounded-full border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em]",
                     format === id
@@ -209,7 +225,7 @@ export function CreateTournamentModal({
             </p>
           </fieldset>
 
-          {format === "KNOCKOUT" || format === "HYBRID_KO" ? (
+          {isKnockoutTournamentFormat(format) ? (
             <label className="block rounded-xl border border-[#102A20]/10 bg-white p-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em]">
                 Advance per table (KO)

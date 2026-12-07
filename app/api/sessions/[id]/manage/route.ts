@@ -79,14 +79,23 @@ export async function POST(request: Request, { params }: Params) {
           { status: 400 },
         )
       }
-      const DB_WINDS = ["EAST", "SOUTH", "WEST", "NORTH"] as const
+      const byId = new Map(seatsOrdered.map((s) => [s.id, s]))
+      const snapshots = order.map((seatId) => {
+        const s = byId.get(seatId)!
+        return {
+          userId: s.userId,
+          guestName: s.guestName,
+          tournamentEntryId: s.tournamentEntryId,
+        }
+      })
       await prisma.$transaction(
-        order.map((seatId, idx) =>
+        seatsOrdered.map((targetSeat, idx) =>
           prisma.sessionSeat.update({
-            where: { id: seatId },
+            where: { id: targetSeat.id },
             data: {
-              seatOrder: idx,
-              wind: DB_WINDS[idx] ?? "EAST",
+              userId: snapshots[idx]!.userId,
+              guestName: snapshots[idx]!.guestName,
+              tournamentEntryId: snapshots[idx]!.tournamentEntryId,
             },
           }),
         ),
@@ -128,7 +137,7 @@ export async function POST(request: Request, { params }: Params) {
       const has = cur.scannerUserIds.includes(body.userId)
       const next = has
         ? cur.scannerUserIds.filter((id) => id !== body.userId)
-        : [...cur.scannerUserIds, body.userId].slice(0, 3)
+        : [...cur.scannerUserIds, body.userId].slice(0, 4)
       await saveSessionManageState(sessionId, {
         ...cur,
         scannerUserIds: next,

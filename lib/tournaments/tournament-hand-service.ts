@@ -44,9 +44,11 @@ export async function logTournamentHand(
       where: { id: tournamentId },
       select: { format: true },
     })
+    const isJadeChicken = tournament?.format === "JADE_CHICKEN"
     const koScoringOnly =
       tournament?.format === "KNOCKOUT" ||
-      tournament?.format === "HYBRID_KO"
+      tournament?.format === "HYBRID_KO" ||
+      isJadeChicken
 
     const seatIds = seatEntryIds(table)
     const occupied = seatIds
@@ -83,16 +85,18 @@ export async function logTournamentHand(
         dealtInEntryId = seatIds[input.dealtBySeatIndex]
       }
 
-      deltas =
-        input.deltas ??
-        computePayoutDeltas({
-          seatCount,
-          winnerSeatIndex: input.winnerSeatIndex,
-          method: input.method === "self-draw" ? "self-draw" : "discard",
-          dealtBySeatIndex: input.dealtBySeatIndex,
-          winnerPoints: input.points,
-          totalFan: input.totalFan,
-        })
+      const stickerPts = input.method === "self-draw" ? 2 : 1
+      deltas = isJadeChicken
+        ? seatIds.map((_, idx) => (idx === input.winnerSeatIndex ? stickerPts : 0))
+        : (input.deltas ??
+          computePayoutDeltas({
+            seatCount,
+            winnerSeatIndex: input.winnerSeatIndex,
+            method: input.method === "self-draw" ? "self-draw" : "discard",
+            dealtBySeatIndex: input.dealtBySeatIndex,
+            winnerPoints: input.points,
+            totalFan: input.totalFan,
+          }))
     }
 
     const lastHand = await tx.tournamentHand.findFirst({
@@ -107,6 +111,14 @@ export async function logTournamentHand(
         ? input.combos.map((combo) => combo.label).join(" · ")
         : null
 
+    const recordedPoints = isDraw
+      ? 0
+      : isJadeChicken
+        ? input.method === "self-draw"
+          ? 2
+          : 1
+        : Math.max(0, Math.round(input.points))
+
     const hand = await tx.tournamentHand.create({
       data: {
         tournamentId,
@@ -116,7 +128,7 @@ export async function logTournamentHand(
         winnerEntryId,
         dealtInEntryId,
         winMethod,
-        points: isDraw ? 0 : Math.max(0, Math.round(input.points)),
+        points: recordedPoints,
         combosSummary,
         deltasJson: JSON.stringify(deltas),
       },

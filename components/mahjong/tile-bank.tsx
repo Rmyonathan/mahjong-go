@@ -67,6 +67,8 @@ interface TileBankProps {
   variant?: "default" | "table"
   /** Sidebar sempit untuk mobile lanskap. */
   layout?: "default" | "compact"
+  /** Set false when parent container already handles vertical scrolling. */
+  embeddedScroll?: boolean
 }
 
 export function TileBank({
@@ -74,6 +76,7 @@ export function TileBank({
   onQuickAdd,
   variant = "default",
   layout = "default",
+  embeddedScroll = true,
 }: TileBankProps) {
   const isTable = variant === "table"
   const isCompact = layout === "compact"
@@ -132,6 +135,19 @@ export function TileBank({
   )
 
   if (isTable && isCompact) {
+    if (!embeddedScroll) {
+      return (
+        <div className="scan-panel flex flex-col">
+          <div className="shrink-0 border-b-[2px] border-jade-ink px-2 py-1.5">
+            <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-jade-ink">
+              Bank Scan
+            </h2>
+            <p className="text-[9px] text-muted-foreground">Ketuk ubin untuk menambah</p>
+          </div>
+          <div className="px-1.5 py-2">{content}</div>
+        </div>
+      )
+    }
     return (
       <div className="scan-panel flex h-full min-h-0 flex-col overflow-hidden">
         <div className="shrink-0 border-b-[2px] border-jade-ink px-2 py-1.5">
@@ -140,7 +156,7 @@ export function TileBank({
           </h2>
           <p className="text-[9px] text-muted-foreground">Ketuk ubin untuk menambah</p>
         </div>
-        <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overflow-x-hidden px-1.5 py-2">
+        <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overflow-x-hidden px-1.5 py-2 [-webkit-overflow-scrolling:touch]">
           {content}
         </div>
       </div>

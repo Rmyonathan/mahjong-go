@@ -8,6 +8,7 @@ import {
 } from "@/lib/tournaments/execute-table-roll"
 import { resolveTournamentStaff } from "@/lib/tournaments/staff-ids"
 import { canAdministerTournament } from "@/lib/tournaments/staff"
+import { isKnockoutTournamentFormat } from "@/lib/tournaments/types"
 
 export async function POST(request: Request) {
   const user = await getSessionUser()
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     advanceRound?: boolean
     isKnockoutMatch?: boolean
     finishPreviousRound?: boolean
+    revivalOnly?: boolean
   }
   const tournamentId = body.tournamentId?.trim()
   if (!tournamentId) {
@@ -55,10 +57,10 @@ export async function POST(request: Request) {
   }
 
   const isKnockout =
-    body.isKnockoutMatch ??
-    (tournament.format === "KNOCKOUT" || tournament.format === "HYBRID_KO")
+    body.isKnockoutMatch ?? isKnockoutTournamentFormat(tournament.format)
 
-  if (isKnockout && body.advanceRound) {
+  const revivalOnly = Boolean(body.revivalOnly)
+  if (isKnockout && body.advanceRound && !revivalOnly) {
     return NextResponse.json(
       {
         error:
@@ -74,11 +76,9 @@ export async function POST(request: Request) {
 
   let eligible
   try {
-    eligible = rollEligibleEntries(
-      tournament.entries,
-      isKnockout,
-      targetRound,
-    )
+    eligible = revivalOnly
+      ? tournament.entries.filter((e) => e.status === "REVIVED")
+      : rollEligibleEntries(tournament.entries, isKnockout, targetRound)
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Cannot roll tables"
@@ -88,8 +88,9 @@ export async function POST(request: Request) {
   if (eligible.length < 2) {
     return NextResponse.json(
       {
-        error:
-          "Need at least 2 registered players — register on Standings & roster first",
+        error: revivalOnly
+          ? "Need at least 2 revived players to roll the Revival round"
+          : "Need at least 2 registered players — register on Standings & roster first",
       },
       { status: 400 },
     )
@@ -117,6 +118,7 @@ export async function POST(request: Request) {
         eligible,
         finishRoundNumber: finishRound,
         allowReplaceEmptyRound: !body.advanceRound,
+        revivalOnly,
       })
     })
 

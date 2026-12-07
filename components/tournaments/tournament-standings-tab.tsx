@@ -1,5 +1,7 @@
 "use client"
 
+import { useMemo, useState } from "react"
+
 import { knockoutRoundLabel } from "@/lib/tournaments/bracket-labels"
 import {
   canClaimRevival,
@@ -8,10 +10,16 @@ import {
 import { advancingEntryIdsForTable } from "@/lib/tournaments/round-table-scores"
 import {
   formatTournamentFeeIdr,
+  isKnockoutTournamentFormat,
   tournamentEntryStatusLabel,
   type ApiTournamentDetail,
   type ApiTournamentEntry,
 } from "@/lib/tournaments/types"
+import {
+  ChampionPodiumModal,
+  type FinalWinLogItem,
+  type PodiumEntry,
+} from "@/components/tournaments/champion-podium-modal"
 import { TournamentAdminAddPlayer } from "@/components/tournaments/tournament-admin-add-player"
 import { TournamentAdminEntryControls } from "@/components/tournaments/tournament-admin-entry-row"
 import { cn } from "@/lib/utils"
@@ -52,8 +60,162 @@ export function TournamentStandingsTab({
   actionPending: boolean
   actionError: string | null
 }) {
-  const isKo =
-    tournament.format === "KNOCKOUT" || tournament.format === "HYBRID_KO"
+  const isKo = isKnockoutTournamentFormat(tournament.format)
+  const [selectedForRevive, setSelectedForRevive] = useState<string[]>([])
+  const [bulkReviving, setBulkReviving] = useState(false)
+  const [bulkError, setBulkError] = useState<string | null>(null)
+  const [podiumOpen, setPodiumOpen] = useState(false)
+
+  const podiumData = useMemo(() => {
+    if (tournament.status !== "COMPLETED") {
+      return { entries: [] as PodiumEntry[], winLogs: [] as FinalWinLogItem[] }
+    }
+    const finalRoundTables = tournament.tables.filter(
+      (t) => t.roundNumber === tournament.currentRound,
+    )
+    const finalTableIds = new Set(finalRoundTables.map((t) => t.id))
+    const targetPts = tournament.format === "JADE_CHICKEN" ? 6 : 0
+    const reachedAt = new Map<string, string>()
+    const lastWinAt = new Map<string, string>()
+    const winLogs: FinalWinLogItem[] = []
+
+    if (finalTableIds.size > 0) {
+      const tableHands = tournament.hands
+        .filter((h) => finalTableIds.has(h.tableId))
+        .sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+            a.handNumber - b.handNumber,
+        )
+      const cumScores = new Map<string, number>()
+      for (const h of tableHands) {
+        for (const d of h.deltas) {
+          if (!d.entryId) continue
+          const next = (cumScores.get(d.entryId) ?? 0) + d.delta
+          cumScores.set(d.entryId, next)
+          if (d.delta > 0) {
+            lastWinAt.set(d.entryId, h.createdAt)
+            if (targetPts > 0 && next >= targetPts && !reachedAt.has(d.entryId)) {
+              reachedAt.set(d.entryId, h.createdAt)
+            }
+          }
+        }
+        if (h.winnerEntryId) {
+          const cum = cumScores.get(h.winnerEntryId) ?? 0
+          winLogs.push({
+            handId: h.id,
+            handNumber: h.handNumber,
+            winnerName: `T${h.tableNumber} · ${h.winnerName ?? "Player"}`,
+            winMethod: h.winMethod,
+            points: h.points,
+            cumulativeScore: cum,
+            reachedTarget: targetPts > 0 && cum >= targetPts,
+            createdAt: h.createdAt,
+          })
+        }
+      }
+    }
+
+    const entries: PodiumEntry[] = tournament.entries
+      .filter((e) => e.finishPlace != null && e.finishPlace <= 4)
+      .sort((a, b) => (a.finishPlace ?? 9) - (b.finishPlace ?? 9))
+      .map((e) => ({
+        entryId: e.id,
+        playerName: e.playerName,
+        place: e.finishPlace ?? 1,
+        score: e.score,
+        reachedTargetAt: reachedAt.get(e.id) ?? null,
+        lastWinAt: lastWinAt.get(e.id) ?? null,
+      }))
+
+    return { entries, winLogs }
+  }, [
+    tournament.status,
+    tournament.tables,
+    tournament.currentRound,
+    tournament.format,
+    tournament.hands,
+    tournament.entries,
+  ])
+
+  const eliminatedRevivable = useMemo(
+    () =>
+      tournament.entries.filter(
+        (e) =>
+          e.status === "ELIMINATED" &&
+          e.revivalsUsed < tournament.maxRevivalsPerPlayer,
+      ),
+    [tournament.entries, tournament.maxRevivalsPerPlayer],
+  )
+  const revivedCount = useMemo(
+    () => tournament.entries.filter((e) => e.status === "REVIVED").length,
+    [tournament.entries],
+  )
+  const everRevivedIds = useMemo(
+    () =>
+      new Set(
+        tournament.entries
+          .filter((e) => e.revivalsUsed > 0 || e.status === "REVIVED")
+          .map((e) => e.id),
+      ),
+    [tournament.entries],
+  )
+  const pastRevivalExists = useMemo(
+    () =>
+      tournament.tables.some((t) => {
+        if (t.roundNumber <= 1) return false
+        if (
+          t.roundNumber >= tournament.currentRound &&
+          tournament.status !== "COMPLETED"
+        ) {
+          return false
+        }
+        const seated = t.seats
+          .map((s) => s.entryId)
+          .filter((id): id is string => Boolean(id))
+        return (
+          seated.length > 0 && seated.every((id) => everRevivedIds.has(id))
+        )
+      }),
+    [
+      tournament.tables,
+      tournament.currentRound,
+      tournament.status,
+      everRevivedIds,
+    ],
+  )
+  const revivalAlreadyDone =
+    tournament.status === "COMPLETED" ||
+    pastRevivalExists ||
+    (tournament.format === "JADE_CHICKEN" && tournament.currentRound > 2)
+  const remainingRevivalSlots =
+    tournament.format === "JADE_CHICKEN"
+      ? Math.max(0, 16 - revivedCount)
+      : eliminatedRevivable.length
+
+  async function reviveMany(entryIds: string[]) {
+    if (entryIds.length === 0) return
+    setBulkReviving(true)
+    setBulkError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/revive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tournamentId: tournament.id, entryIds }),
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setBulkError(data.error ?? "Could not revive selected players")
+        return
+      }
+      setSelectedForRevive([])
+      onRefresh()
+    } catch {
+      setBulkError("Network error")
+    } finally {
+      setBulkReviving(false)
+    }
+  }
   const advancePerTable = Math.min(
     2,
     Math.max(1, tournament.koAdvancePerTable ?? 1),
@@ -79,6 +241,36 @@ export function TournamentStandingsTab({
 
   return (
     <div className="space-y-4">
+      {tournament.status === "COMPLETED" && podiumData.entries.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[2px] border-jade-gold bg-jade-gold/15 p-4">
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-jade-ink">
+              Tournament Completed · Champion: {podiumData.entries[0]?.playerName}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Final ranking (1st–4th) by fastest time reaching{" "}
+              {tournament.format === "JADE_CHICKEN" ? "6 HU points" : "top score"}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPodiumOpen(true)}
+            className="tap-press h-10 rounded-full bg-jade-ink px-5 font-mono text-[10px] uppercase tracking-[0.14em] text-white"
+          >
+            View Champion Podium
+          </button>
+        </div>
+      ) : null}
+
+      <ChampionPodiumModal
+        open={podiumOpen}
+        tournamentTitle={tournament.title}
+        podium={podiumData.entries}
+        winLogs={podiumData.winLogs}
+        targetPoints={tournament.format === "JADE_CHICKEN" ? 6 : undefined}
+        onClose={() => setPodiumOpen(false)}
+      />
+
       {showRegister ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-jade-accent/30 bg-jade-soft/40 p-4">
           <p className="text-sm">
@@ -118,6 +310,8 @@ export function TournamentStandingsTab({
               tournament.currentRound,
               registeredCount,
               advancePerTable,
+              liveRoundTables.length || undefined,
+              tournament.format,
             )}{" "}
             · table scores (this round only)
           </p>
@@ -173,6 +367,64 @@ export function TournamentStandingsTab({
         </div>
       ) : null}
 
+      {canAdminister &&
+      tournament.revivalEnabled &&
+      !revivalAlreadyDone &&
+      eliminatedRevivable.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-jade-gold/45 bg-jade-gold/10 px-4 py-3">
+          <div className="text-xs">
+            <span className="font-mono font-semibold uppercase tracking-[0.12em]">
+              Revival Quick-Pick
+            </span>
+            <span className="ml-2 text-muted-foreground">
+              {revivedCount} revived
+              {tournament.format === "JADE_CHICKEN" ? " / 16 max" : ""} ·{" "}
+              {eliminatedRevivable.length} eliminated available
+            </span>
+            {bulkError ? (
+              <p className="mt-1 font-mono text-[10px] uppercase text-jade-red">
+                {bulkError}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkReviving || remainingRevivalSlots === 0}
+              onClick={() =>
+                setSelectedForRevive(
+                  eliminatedRevivable
+                    .slice(0, remainingRevivalSlots)
+                    .map((e) => e.id),
+                )
+              }
+              className="rounded-full border border-jade-ink/25 bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] hover:bg-jade-soft disabled:opacity-40"
+            >
+              Select {Math.min(remainingRevivalSlots, eliminatedRevivable.length)}
+            </button>
+            {selectedForRevive.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setSelectedForRevive([])}
+                className="rounded-full border border-jade-ink/25 bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em]"
+              >
+                Clear
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={bulkReviving || selectedForRevive.length === 0}
+              onClick={() => void reviveMany(selectedForRevive)}
+              className="rounded-full bg-jade-accent px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-white disabled:opacity-40"
+            >
+              {bulkReviving
+                ? "Reviving…"
+                : `Revive Selected (${selectedForRevive.length})`}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="overflow-x-auto rounded-xl border border-[#102A20]/10 bg-white">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead>
@@ -206,7 +458,9 @@ export function TournamentStandingsTab({
                 const isSelf = Boolean(
                   userId && entry.userId && entry.userId === userId,
                 )
-                const reviveEligible = canClaimRevival(
+                const reviveEligible =
+                  !revivalAlreadyDone &&
+                  canClaimRevival(
                   tournament,
                   entry,
                   isSelf,
@@ -244,24 +498,53 @@ export function TournamentStandingsTab({
                       {entry.revivalsUsed}/{tournament.maxRevivalsPerPlayer}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      {reviveEligible ? (
-                        <button
-                          type="button"
-                          disabled={actionPending}
-                          onClick={() => onRevive(entry.id)}
-                          className="tap-press rounded-full border border-jade-gold/50 bg-jade-gold/10 px-3 py-1 font-mono text-[9px] uppercase tracking-[0.1em] disabled:opacity-50"
-                        >
-                          Buy revival (
-                          {formatTournamentFeeIdr(tournament.revivalFeeIdr)})
-                        </button>
-                      ) : null}
-                      {isAdmin ? (
-                        <TournamentAdminEntryControls
-                          tournamentId={tournament.id}
-                          entry={entry}
-                          onUpdated={onRefresh}
-                        />
-                      ) : null}
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {canAdminister &&
+                        tournament.revivalEnabled &&
+                        entry.status === "ELIMINATED" &&
+                        entry.revivalsUsed < tournament.maxRevivalsPerPlayer ? (
+                          <>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${entry.playerName} for revival`}
+                              checked={selectedForRevive.includes(entry.id)}
+                              onChange={(e) =>
+                                setSelectedForRevive((prev) =>
+                                  e.target.checked
+                                    ? [...prev, entry.id]
+                                    : prev.filter((id) => id !== entry.id),
+                                )
+                              }
+                              className="size-4 accent-jade-accent"
+                            />
+                            <button
+                              type="button"
+                              disabled={bulkReviving || actionPending || remainingRevivalSlots === 0}
+                              onClick={() => void reviveMany([entry.id])}
+                              className="tap-press rounded-full bg-jade-gold px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-jade-ink hover:bg-jade-gold/80 disabled:opacity-40"
+                            >
+                              Revive
+                            </button>
+                          </>
+                        ) : reviveEligible ? (
+                          <button
+                            type="button"
+                            disabled={actionPending}
+                            onClick={() => onRevive(entry.id)}
+                            className="tap-press rounded-full border border-jade-gold/50 bg-jade-gold/10 px-3 py-1 font-mono text-[9px] uppercase tracking-[0.1em] disabled:opacity-50"
+                          >
+                            Buy revival (
+                            {formatTournamentFeeIdr(tournament.revivalFeeIdr)})
+                          </button>
+                        ) : null}
+                        {isAdmin ? (
+                          <TournamentAdminEntryControls
+                            tournamentId={tournament.id}
+                            entry={entry}
+                            onUpdated={onRefresh}
+                          />
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 )

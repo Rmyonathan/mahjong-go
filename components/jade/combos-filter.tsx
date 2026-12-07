@@ -10,13 +10,13 @@ import {
 } from "@/lib/mock/jade-combos"
 import { cn } from "@/lib/utils"
 
-const BUCKET_ORDER: ComboPointBucket[] = ["1", "3", "4", "6", "10"]
+const BUCKET_ORDER: ComboPointBucket[] = ["1", "3", "4", "7", "10"]
 
 const BUCKET_LABELS: Record<ComboPointBucket, string> = {
   "1": "1 Faan",
   "3": "3 Faan",
   "4": "4 Faan",
-  "6": "6 Faan",
+  "7": "7 Faan",
   "10": "10+ Faan (Limit)",
 }
 

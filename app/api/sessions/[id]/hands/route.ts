@@ -50,14 +50,16 @@ export async function POST(
     )
   }
 
-  const inviteSummary = await getPendingSessionInviteSummary(id)
-  if (inviteSummary.pendingCount > 0) {
-    return NextResponse.json(
-      {
-        error: `Waiting for invited players to join (${inviteSummary.pendingNames.join(", ")})`,
-      },
-      { status: 409 },
-    )
+  if (!existing.tournamentTableId) {
+    const inviteSummary = await getPendingSessionInviteSummary(id)
+    if (inviteSummary.pendingCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Waiting for invited players to join (${inviteSummary.pendingNames.join(", ")})`,
+        },
+        { status: 409 },
+      )
+    }
   }
 
   const body = (await request.json()) as HandBody

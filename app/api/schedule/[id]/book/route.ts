@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: Params) {
 
   const access = await userCanBookProWindow({
     userId: user.id,
-    proEarlyBirdUntil: meet.proEarlyBirdUntil,
+    proEarlyBirdUntil: null,
     proOnly: meet.proOnly,
   })
   if (!access.ok) {

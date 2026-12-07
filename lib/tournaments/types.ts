@@ -1,4 +1,16 @@
-export type ApiTournamentFormat = "POINTS_RACE" | "KNOCKOUT" | "HYBRID_KO"
+export type ApiTournamentFormat =
+  | "POINTS_RACE"
+  | "KNOCKOUT"
+  | "HYBRID_KO"
+  | "JADE_CHICKEN"
+
+export function isKnockoutTournamentFormat(format: ApiTournamentFormat) {
+  return (
+    format === "KNOCKOUT" ||
+    format === "HYBRID_KO" ||
+    format === "JADE_CHICKEN"
+  )
+}
 export type ApiTournamentStatus = "REGISTRATION" | "LIVE" | "COMPLETED"
 export type ApiTournamentEntryStatus =
   | "REGISTERED"
@@ -40,6 +52,8 @@ export function tournamentFormatLabel(format: ApiTournamentFormat) {
       return "Knockout"
     case "HYBRID_KO":
       return "Hybrid KO"
+    case "JADE_CHICKEN":
+      return "Jade Chicken"
     default:
       return format
   }
@@ -53,6 +67,8 @@ export function tournamentFormatBlurb(format: ApiTournamentFormat) {
       return "Each round is elimination: close the round to drop losers; only top N per table roll into the next bracket round."
     case "HYBRID_KO":
       return "Label for points qualifiers → KO finals. Engine currently runs the same KO bracket flow as Knockout until hybrid phases ship."
+    case "JADE_CHICKEN":
+      return "House of Metta Chicken Hand KO: Zimo +2 stiker HU, Discard +1 stiker HU, tanpa minus poin. Penyisihan 5 HU (Top 1/meja) → Revival 4 HU → Final 6 HU."
     default:
       return ""
   }

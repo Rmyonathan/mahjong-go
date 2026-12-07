@@ -399,6 +399,37 @@ export function calculateHandScore(
       description: "Tidak ada ubin Bunga/Musim sama sekali (+1 Faan).",
     })
   }
+  const bonusIds = new Set(bonusTiles.map((t) => t.id))
+  if (useHkosFaan) {
+    const ALL_FLOWERS = [
+      "flower-plum",
+      "flower-orchid",
+      "flower-chrysanthemum",
+      "flower-bamboo",
+    ]
+    const ALL_SEASONS = [
+      "season-spring",
+      "season-summer",
+      "season-autumn",
+      "season-winter",
+    ]
+    if (ALL_FLOWERS.every((id) => bonusIds.has(id))) {
+      flowerPatterns.push({
+        key: "full-flower-set",
+        name: "Bunga 1-2-3-4 Sewarna (4 Bunga)",
+        fan: 4,
+        description: "Lengkap 4 ubin Bunga (1–4) sewarna (+4 Faan).",
+      })
+    }
+    if (ALL_SEASONS.every((id) => bonusIds.has(id))) {
+      flowerPatterns.push({
+        key: "full-season-set",
+        name: "Bunga 1-2-3-4 Sewarna (4 Musim)",
+        fan: 4,
+        description: "Lengkap 4 ubin Musim (1–4) sewarna (+4 Faan).",
+      })
+    }
+  }
   for (const tile of bonusTiles) {
     if (tile.category !== "bonus") continue
     if (tile.seat === seat) {
@@ -587,7 +618,7 @@ export function calculateHandScore(
       handPatterns.push({
         key: "full-flush",
         name: "Full Flush (Ching Yi Sher)",
-        fan: 6,
+        fan: 7,
         description: "Tangan 100% satu suit tanpa ubin kehormatan.",
       })
     } else if (suitsPresent.size === 1 && hasHonors) {

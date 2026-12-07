@@ -11,7 +11,11 @@ import {
   advancingEntryIdsForTable,
   rankSeatedByRoundScore,
 } from "@/lib/tournaments/round-table-scores"
-import type { ApiTournamentDetail, ApiTournamentTable } from "@/lib/tournaments/types"
+import {
+  isKnockoutTournamentFormat,
+  type ApiTournamentDetail,
+  type ApiTournamentTable,
+} from "@/lib/tournaments/types"
 import { cn } from "@/lib/utils"
 
 function seatRankOnTable(
@@ -31,8 +35,7 @@ export function TournamentBracketTab({
 }: {
   tournament: ApiTournamentDetail
 }) {
-  const showKnockout =
-    tournament.format === "KNOCKOUT" || tournament.format === "HYBRID_KO"
+  const showKnockout = isKnockoutTournamentFormat(tournament.format)
   const advancePerTable = Math.min(
     2,
     Math.max(1, tournament.koAdvancePerTable ?? 1),
@@ -41,6 +44,16 @@ export function TournamentBracketTab({
   const registeredCount = Math.max(
     tournament.entryCount,
     tournament.maxPlayers,
+  )
+
+  const everRevivedIds = useMemo(
+    () =>
+      new Set(
+        tournament.entries
+          .filter((e) => e.revivalsUsed > 0 || e.status === "REVIVED")
+          .map((e) => e.id),
+      ),
+    [tournament.entries],
   )
 
   const rounds = useMemo(() => {
@@ -56,18 +69,31 @@ export function TournamentBracketTab({
     }
     return Array.from(map.entries())
       .sort(([a], [b]) => a - b)
-      .map(([roundNumber, tables]) => ({
-        roundNumber,
-        label: showKnockout
-          ? knockoutRoundLabel(
-              roundNumber,
-              registeredCount,
-              advancePerTable,
-            )
-          : `Round ${roundNumber}`,
-        tables: tables.sort((a, b) => a.tableNumber - b.tableNumber),
-      }))
-  }, [advancePerTable, registeredCount, showKnockout, tournament.tables])
+      .map(([roundNumber, tables]) => {
+        const seatedIds = tables.flatMap((t) =>
+          t.seats.map((s) => s.entryId).filter((id): id is string => Boolean(id)),
+        )
+        const isRevivalRound =
+          roundNumber > 1 &&
+          seatedIds.length > 0 &&
+          seatedIds.every((id) => everRevivedIds.has(id))
+        return {
+          roundNumber,
+          isRevivalRound,
+          label: showKnockout
+            ? knockoutRoundLabel(
+                roundNumber,
+                registeredCount,
+                advancePerTable,
+                tables.length,
+                tournament.format,
+                isRevivalRound,
+              )
+            : `Round ${roundNumber}`,
+          tables: tables.sort((a, b) => a.tableNumber - b.tableNumber),
+        }
+      })
+  }, [advancePerTable, everRevivedIds, registeredCount, showKnockout, tournament.tables])
 
   if (rounds.length === 0) {
     return (

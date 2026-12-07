@@ -465,6 +465,7 @@ enum TournamentFormat {
   POINTS_RACE
   KNOCKOUT
   HYBRID_KO
+  JADE_CHICKEN
 }
 
 enum TournamentStatus {

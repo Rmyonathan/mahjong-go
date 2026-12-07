@@ -83,8 +83,12 @@ export async function GET(
       ...serializeSession(session, manageState),
       waitlistQueue,
     },
-    pendingInvitesCount: inviteSummary.pendingCount,
-    pendingInviteNames: inviteSummary.pendingNames,
+    pendingInvitesCount: session.tournamentTableId
+      ? 0
+      : inviteSummary.pendingCount,
+    pendingInviteNames: session.tournamentTableId
+      ? []
+      : inviteSummary.pendingNames,
     viewer: {
       id: user.id,
       name: user.name,
