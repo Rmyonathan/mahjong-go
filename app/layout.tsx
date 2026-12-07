@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next"
-import { Fraunces, IBM_Plex_Mono, Source_Sans_3 } from "next/font/google"
 import "./globals.css"
 
 import { ThemeInitScript } from "@/components/theme-init-script"
@@ -12,27 +11,6 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { NavTransitionBar } from "@/components/nav-transition-bar"
 import { PwaBootSplash } from "@/components/pwa-boot-splash"
 import { PwaRegister } from "@/components/pwa-register"
-
-const serif = Fraunces({
-  variable: "--font-serif",
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["500", "600", "700"],
-})
-
-const sans = Source_Sans_3({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "500", "600", "700"],
-})
-
-const mono = IBM_Plex_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "500", "600"],
-})
 
 export const metadata: Metadata = {
   title: {
@@ -79,9 +57,20 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${serif.variable} ${sans.variable} ${mono.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
-      <head />
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+        />
+      </head>
       <body className="relative flex min-h-full flex-col bg-background font-sans text-foreground">
         <div
           className="paper-grain pointer-events-none fixed inset-0 z-0 opacity-40"
