@@ -113,13 +113,13 @@ export function TournamentHandLogModal({
     <>
       {open && step === "choose" ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center"
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/50 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Log tournament hand"
         >
           {isChicken ? (
-            <div className="w-full max-w-md border-[2px] border-jade-ink bg-parchment p-5 shadow-[8px_8px_0_0_var(--jade-ink)]">
+            <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto border-[2px] border-jade-ink bg-parchment p-4 shadow-[8px_8px_0_0_var(--jade-ink)] sm:p-5">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-jade-accent">
