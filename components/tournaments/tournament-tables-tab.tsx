@@ -62,6 +62,7 @@ export function TournamentTablesTab({
   const [undiRound, setUndiRound] = useState<number | null>(null)
   const [undiOpen, setUndiOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
+  const [editingTable, setEditingTable] = useState(false)
 
   const isKo = isKnockoutTournamentFormat(tournament.format)
   const isJadeChicken = tournament.format === "JADE_CHICKEN"
@@ -209,6 +210,17 @@ export function TournamentTablesTab({
           points: h.points,
           cumulativeScore: cum,
           reachedTarget: roundTargetPoints > 0 && cum >= roundTargetPoints,
+          createdAt: h.createdAt,
+        })
+      } else if (h.winMethod === "DRAW") {
+        winLogs.push({
+          handId: h.id,
+          handNumber: h.handNumber,
+          winnerName: "Draw · No Winner",
+          winMethod: "DRAW",
+          points: 0,
+          cumulativeScore: 0,
+          reachedTarget: false,
           createdAt: h.createdAt,
         })
       }
@@ -453,6 +465,65 @@ export function TournamentTablesTab({
       }
       if (!response.ok) {
         setError(data.error ?? "Simulate failed")
+        return
+      }
+      onRefresh()
+    } catch {
+      setError("Network error")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function editTableSeat(
+    tableId: string,
+    seatIndex: number,
+    newEntryId: string | null,
+  ) {
+    setPending(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/edit-table-seat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          tableId,
+          seatIndex,
+          newEntryId,
+        }),
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setError(data.error ?? "Could not update seat")
+        return
+      }
+      onRefresh()
+    } catch {
+      setError("Network error")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function removeTournamentHand(handId: string) {
+    if (!window.confirm("Remove this logged hand from the table and standings?")) {
+      return
+    }
+    setPending(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/remove-hand`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          handId,
+        }),
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setError(data.error ?? "Could not remove hand")
         return
       }
       onRefresh()
@@ -772,11 +843,28 @@ export function TournamentTablesTab({
                   )
                 : `Round ${selectedTable.roundNumber}`}
             </h3>
-            {selectedTable.isKnockoutMatch ? (
-              <span className="rounded-full bg-jade-ink px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white">
-                KO
-              </span>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {canAdminister && tournamentOpen && selectedTable.status !== "FINISHED" ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setEditingTable((v) => !v)}
+                  className={cn(
+                    "rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.12em]",
+                    editingTable
+                      ? "bg-jade-ink text-white"
+                      : "border border-jade-ink/30 bg-white text-jade-ink hover:bg-jade-soft",
+                  )}
+                >
+                  {editingTable ? "Done Editing" : "Edit Players"}
+                </button>
+              ) : null}
+              {selectedTable.isKnockoutMatch ? (
+                <span className="rounded-full bg-jade-ink px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white">
+                  KO
+                </span>
+              ) : null}
+            </div>
           </div>
           <ul className="mt-4 grid gap-2 sm:grid-cols-2">
             {selectedTable.seats.map((seat, index) => {
@@ -804,10 +892,55 @@ export function TournamentTablesTab({
                 >
                   <span className="text-sm">
                     Seat {index + 1} ·{" "}
-                    {seat.playerName ?? (
-                      <span className="text-muted-foreground">
-                        {BYE_SEAT_LABEL}
-                      </span>
+                    {editingTable ? (
+                      <select
+                        disabled={pending}
+                        value={seat.entryId ?? ""}
+                        onChange={(e) =>
+                          void editTableSeat(
+                            selectedTable.id,
+                            index,
+                            e.target.value || null,
+                          )
+                        }
+                        className="ml-1 rounded border border-jade-ink/30 bg-white px-2 py-1 text-xs"
+                      >
+                        <option value="">— {BYE_SEAT_LABEL} —</option>
+                        {seat.entryId && seat.playerName ? (
+                          <option value={seat.entryId}>{seat.playerName}</option>
+                        ) : null}
+                        {roundTables.flatMap((t) =>
+                          t.id === selectedTable.id
+                            ? []
+                            : t.seats
+                                .filter((s) => Boolean(s.entryId && s.playerName))
+                                .map((s) => (
+                                  <option key={s.entryId!} value={s.entryId!}>
+                                    Swap w/ T{t.tableNumber}: {s.playerName}
+                                  </option>
+                                )),
+                        )}
+                        {selectedTableAnalysis.winLogs.length === 0
+                          ? manualEligibleEntries
+                              .filter(
+                                (e) =>
+                                  !roundTables.some((t) =>
+                                    t.seats.some((s) => s.entryId === e.id),
+                                  ),
+                              )
+                              .map((e) => (
+                                <option key={e.id} value={e.id}>
+                                  {e.playerName} (Unseated)
+                                </option>
+                              ))
+                          : null}
+                      </select>
+                    ) : (
+                      seat.playerName ?? (
+                        <span className="text-muted-foreground">
+                          {BYE_SEAT_LABEL}
+                        </span>
+                      )
                     )}
                   </span>
                   <span className="font-mono text-xs">
@@ -869,14 +1002,28 @@ export function TournamentTablesTab({
                         #{w.handNumber}
                       </span>{" "}
                       · {w.winnerName}{" "}
-                      <span className="font-mono text-[10px] text-jade-accent">
-                        ({w.winMethod === "SELF_DRAW" ? "Zimo +2" : "Discard +1"} →{" "}
-                        {w.cumulativeScore}
-                        {roundTargetPoints > 0 ? `/${roundTargetPoints}` : ""})
-                      </span>
+                      {w.winMethod !== "DRAW" ? (
+                        <span className="font-mono text-[10px] text-jade-accent">
+                          ({w.winMethod === "SELF_DRAW" ? "Zimo +2" : "Discard +1"} →{" "}
+                          {w.cumulativeScore}
+                          {roundTargetPoints > 0 ? `/${roundTargetPoints}` : ""})
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      {formatWinClock(w.createdAt)}
+                    <span className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                      <span>{formatWinClock(w.createdAt)}</span>
+                      {canLogHands &&
+                      tournamentOpen &&
+                      selectedTable.status !== "FINISHED" ? (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => void removeTournamentHand(w.handId)}
+                          className="rounded border border-jade-red/40 px-1.5 py-0.5 text-[9px] uppercase text-jade-red hover:bg-jade-red hover:text-white disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
                     </span>
                   </li>
                 ))}

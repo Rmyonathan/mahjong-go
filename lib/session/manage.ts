@@ -335,6 +335,13 @@ export async function removeHandFromSession(input: {
             dealt && seat.dealtInCount > 0 ? { decrement: 1 } : undefined,
         },
       })
+
+      if (session.tournamentTableId && seat.tournamentEntryId && delta !== 0) {
+        await tx.tournamentEntry.update({
+          where: { id: seat.tournamentEntryId },
+          data: { score: { decrement: delta } },
+        })
+      }
     }
 
     await tx.handRecord.delete({ where: { id: hand.id } })
@@ -347,6 +354,29 @@ export async function removeHandFromSession(input: {
           where: { id: row.id },
           data: { handNumber: i + 1 },
         })
+      }
+    }
+
+    if (session.tournamentTableId) {
+      await tx.tournamentHand.deleteMany({
+        where: {
+          tableId: session.tournamentTableId,
+          handNumber: hand.handNumber,
+        },
+      })
+      const remainingTournamentHands = await tx.tournamentHand.findMany({
+        where: { tableId: session.tournamentTableId },
+        orderBy: { handNumber: "asc" },
+        select: { id: true, handNumber: true },
+      })
+      for (let i = 0; i < remainingTournamentHands.length; i++) {
+        const row = remainingTournamentHands[i]!
+        if (row.handNumber !== i + 1) {
+          await tx.tournamentHand.update({
+            where: { id: row.id },
+            data: { handNumber: i + 1 },
+          })
+        }
       }
     }
   })
