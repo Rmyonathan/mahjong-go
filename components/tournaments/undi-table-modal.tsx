@@ -12,11 +12,15 @@ export function UndiTableModal({
   open,
   roundLabel,
   tables,
+  waitingPlayers = [],
+  waitingLabel = "Grup B · Round 2 (Menunggu Giliran)",
   onClose,
 }: {
   open: boolean
   roundLabel: string
   tables: ApiTournamentTable[]
+  waitingPlayers?: string[]
+  waitingLabel?: string
   onClose: () => void
 }) {
   const [phase, setPhase] = useState<"shuffling" | "revealed">("shuffling")
@@ -29,8 +33,11 @@ export function UndiTableModal({
         if (s.playerName) list.push(s.playerName)
       }
     }
+    for (const name of waitingPlayers) {
+      list.push(name)
+    }
     return list
-  }, [tables])
+  }, [tables, waitingPlayers])
 
   useEffect(() => {
     if (!open) return
@@ -142,6 +149,24 @@ export function UndiTableModal({
             </div>
           ))}
         </div>
+
+        {phase === "revealed" && waitingPlayers.length > 0 ? (
+          <div className="mt-5 rounded-xl border border-jade-ink/20 bg-white p-3.5">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+              {waitingLabel} · {waitingPlayers.length} Pemain
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {waitingPlayers.map((name, idx) => (
+                <span
+                  key={`${name}-${idx}`}
+                  className="rounded-full border border-jade-ink/15 bg-parchment px-2.5 py-0.5 text-xs"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <div className="mt-6 flex justify-center gap-3">
           {phase === "shuffling" ? (

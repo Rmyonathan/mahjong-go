@@ -417,17 +417,27 @@ function TvScreenInner() {
       })
   }, [tournament, isKo, registeredCount, advancePerTable, everRevivedIds])
 
+  const waitingRegisteredPlayers = useMemo(
+    () =>
+      (tournament?.entries ?? [])
+        .filter((e) => e.status === "REGISTERED")
+        .map((e) => e.playerName),
+    [tournament?.entries],
+  )
   const undiPoolNames = useMemo(() => {
     if (!tournament) return []
     if (currentRoundTables.length > 0) {
-      return currentRoundTables
-        .flatMap((t) => t.seats.map((s) => s.playerName))
-        .filter((n): n is string => Boolean(n))
+      return [
+        ...currentRoundTables
+          .flatMap((t) => t.seats.map((s) => s.playerName))
+          .filter((n): n is string => Boolean(n)),
+        ...waitingRegisteredPlayers,
+      ]
     }
     return tournament.entries
       .filter((e) => e.status === "REGISTERED" || e.status === "ACTIVE" || e.status === "REVIVED")
       .map((e) => e.playerName)
-  }, [tournament, currentRoundTables])
+  }, [tournament, currentRoundTables, waitingRegisteredPlayers])
 
   const podiumEntries = useMemo(() => {
     if (!tournament || tournament.status !== "COMPLETED") return []
@@ -1041,6 +1051,25 @@ function TvScreenInner() {
                 ))}
               </div>
             )}
+            {!undiShuffling &&
+            tournament.currentRound === 1 &&
+            waitingRegisteredPlayers.length > 0 ? (
+              <div className="rounded-2xl border border-white/15 bg-[#10261C] p-4">
+                <p className="font-mono text-xs font-bold uppercase tracking-[0.14em] text-amber-300">
+                  Grup B · Round 2 ({waitingRegisteredPlayers.length} Pemain Menunggu Giliran)
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {waitingRegisteredPlayers.map((name, idx) => (
+                    <span
+                      key={`${name}-${idx}`}
+                      className="rounded-full border border-white/15 bg-black/25 px-3 py-1 text-xs text-white/85"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </main>

@@ -39,6 +39,8 @@ export async function executeTableRoll(
     allowReplaceEmptyRound: boolean
     revivalOnly?: boolean
     format?: TournamentFormat
+    selectedEntryIds?: string[]
+    manualTables?: (string | null)[][]
   },
 ) {
   const {
@@ -53,6 +55,8 @@ export async function executeTableRoll(
     allowReplaceEmptyRound,
     revivalOnly,
     format,
+    selectedEntryIds,
+    manualTables,
   } = input
 
   if (eligible.length < 2) {
@@ -61,10 +65,39 @@ export async function executeTableRoll(
     )
   }
 
-  // For Jade Chicken Round 1 with >= 8 registered players, split into two halves:
-  // Group A plays Round 1; the remaining REGISTERED players wait for Round 2 (Group B).
+  const eligibleById = new Map(eligible.map((e) => [e.id, e]))
+
+  // Determine the pool for this round (manual selection, manual tables, or auto 1/2 split in Jade Chicken R1)
   let roundPool = eligible
-  if (
+  if (manualTables && manualTables.length > 0) {
+    const seen = new Set<string>()
+    const picked: typeof eligible = []
+    for (const row of manualTables) {
+      for (const eid of row) {
+        if (!eid) continue
+        if (!eligibleById.has(eid)) {
+          throw new Error("One or more selected players are not eligible for this round")
+        }
+        if (seen.has(eid)) {
+          throw new Error("A player cannot be seated at two seats/tables")
+        }
+        seen.add(eid)
+        picked.push(eligibleById.get(eid)!)
+      }
+    }
+    if (picked.length < 2) {
+      throw new Error("Seat at least 2 players across manual tables")
+    }
+    roundPool = picked
+  } else if (selectedEntryIds && selectedEntryIds.length > 0) {
+    const picked = selectedEntryIds
+      .map((id) => eligibleById.get(id))
+      .filter((e): e is (typeof eligible)[number] => Boolean(e))
+    if (picked.length < 2) {
+      throw new Error("Select at least 2 players for this round")
+    }
+    roundPool = picked
+  } else if (
     format === "JADE_CHICKEN" &&
     !revivalOnly &&
     targetRound === 1 &&
@@ -112,10 +145,21 @@ export async function executeTableRoll(
     await tx.tournamentTable.deleteMany({
       where: { tournamentId, roundNumber: targetRound },
     })
+    if (targetRound === 1 && !revivalOnly) {
+      await tx.tournamentEntry.updateMany({
+        where: { tournamentId, status: "ACTIVE" },
+        data: { status: "REGISTERED" },
+      })
+    }
   }
 
   const avoid = previousTableGroups(existingTables, avoidFromRound)
-  const plan = buildSeatingPlan(roundPool, avoid)
+  const plan =
+    manualTables && manualTables.length > 0
+      ? manualTables
+          .map((row) => row.filter((id): id is string => Boolean(id)))
+          .filter((row) => row.length >= 2)
+      : buildSeatingPlan(roundPool, avoid)
 
   const created = []
   let tableNumber = 1

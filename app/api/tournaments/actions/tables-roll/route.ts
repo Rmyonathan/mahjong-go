@@ -22,6 +22,8 @@ export async function POST(request: Request) {
     isKnockoutMatch?: boolean
     finishPreviousRound?: boolean
     revivalOnly?: boolean
+    selectedEntryIds?: string[]
+    manualTables?: (string | null)[][]
   }
   const tournamentId = body.tournamentId?.trim()
   if (!tournamentId) {
@@ -125,6 +127,12 @@ export async function POST(request: Request) {
         allowReplaceEmptyRound: !body.advanceRound,
         revivalOnly,
         format: tournament.format,
+        selectedEntryIds: Array.isArray(body.selectedEntryIds)
+          ? body.selectedEntryIds
+          : undefined,
+        manualTables: Array.isArray(body.manualTables)
+          ? body.manualTables
+          : undefined,
       })
     })
 

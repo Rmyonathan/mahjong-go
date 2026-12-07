@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 
+import { ManualTableModal } from "@/components/tournaments/manual-table-modal"
 import {
   RoundSummaryModal,
   type RoundSummaryData,
@@ -53,6 +54,7 @@ export function TournamentRevivalTab({
   const [roundSummary, setRoundSummary] = useState<RoundSummaryData | null>(null)
   const [undiOpen, setUndiOpen] = useState(false)
   const [undiRound, setUndiRound] = useState<number | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
 
   const isJadeChicken = tournament.format === "JADE_CHICKEN"
   const targetPoints = isJadeChicken ? 5 : 0
@@ -546,14 +548,24 @@ export function TournamentRevivalTab({
                 ) : null}
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => void rollRevivalTables()}
-                className="tap-press h-10 rounded-full bg-jade-accent px-5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-white disabled:opacity-50"
-              >
-                Roll Revival Round ({revivedEntries.length} → Top 4)
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void rollRevivalTables()}
+                  className="tap-press h-10 rounded-full bg-jade-accent px-5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-white disabled:opacity-50"
+                >
+                  Roll Revival Round ({revivedEntries.length} → Top 4)
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setManualOpen(true)}
+                  className="tap-press h-10 rounded-full border border-jade-ink px-4 font-mono text-[10px] uppercase tracking-[0.12em] disabled:opacity-50"
+                >
+                  Undi Table Manual
+                </button>
+              </div>
             )
           ) : null}
         </div>
@@ -619,6 +631,14 @@ export function TournamentRevivalTab({
                 className="tap-press h-10 rounded-full border border-jade-ink px-4 font-mono text-[10px] uppercase tracking-[0.12em] disabled:opacity-50"
               >
                 Re-roll Revival
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setManualOpen(true)}
+                className="tap-press h-10 rounded-full border border-jade-ink px-4 font-mono text-[10px] uppercase tracking-[0.12em] disabled:opacity-50"
+              >
+                Undi Table Manual
               </button>
               <button
                 type="button"
@@ -966,6 +986,22 @@ export function TournamentRevivalTab({
         roundLabel={`Revival / Round ${undiRound ?? tournament.currentRound}`}
         tables={undiTables}
         onClose={() => setUndiOpen(false)}
+      />
+
+      <ManualTableModal
+        open={manualOpen}
+        tournamentId={tournament.id}
+        roundLabel="Revival Round"
+        eligibleEntries={revivedEntries}
+        existingTables={revivalTables}
+        revivalOnly
+        onClose={() => setManualOpen(false)}
+        onSaved={(r) => {
+          setManualOpen(false)
+          onRefresh()
+          setUndiRound(r)
+          setUndiOpen(true)
+        }}
       />
     </div>
   )

@@ -9,6 +9,7 @@ import {
   type FinalWinLogItem,
   type PodiumEntry,
 } from "@/components/tournaments/champion-podium-modal"
+import { ManualTableModal } from "@/components/tournaments/manual-table-modal"
 import {
   RoundSummaryModal,
   type RoundSummaryData,
@@ -60,6 +61,7 @@ export function TournamentTablesTab({
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [undiRound, setUndiRound] = useState<number | null>(null)
   const [undiOpen, setUndiOpen] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
 
   const isKo = isKnockoutTournamentFormat(tournament.format)
   const isJadeChicken = tournament.format === "JADE_CHICKEN"
@@ -77,10 +79,14 @@ export function TournamentTablesTab({
       tournament.tables.filter((table) => table.roundNumber === liveRound),
     [tournament.tables, liveRound],
   )
-  const waitingRegisteredCount = useMemo(
-    () => tournament.entries.filter((e) => e.status === "REGISTERED").length,
+  const waitingRegisteredNames = useMemo(
+    () =>
+      tournament.entries
+        .filter((e) => e.status === "REGISTERED")
+        .map((e) => e.playerName),
     [tournament.entries],
   )
+  const waitingRegisteredCount = waitingRegisteredNames.length
   const everRevivedExists = useMemo(
     () =>
       tournament.entries.some(
@@ -209,6 +215,28 @@ export function TournamentTablesTab({
     }
     return { reachedAt, winLogs }
   }, [selectedTable, tournament.hands, roundTargetPoints])
+
+  const manualEligibleEntries = useMemo(() => {
+    if (liveRound === 1) {
+      return tournament.entries.filter(
+        (e) =>
+          e.status === "REGISTERED" ||
+          e.status === "ACTIVE" ||
+          e.status === "REVIVED",
+      )
+    }
+    if (isJadeChicken && liveRound === 2 && waitingRegisteredCount >= 2) {
+      return tournament.entries.filter((e) => e.status === "REGISTERED")
+    }
+    return tournament.entries.filter(
+      (e) => e.status === "ACTIVE" || e.status === "CHAMPION",
+    )
+  }, [
+    tournament.entries,
+    liveRound,
+    isJadeChicken,
+    waitingRegisteredCount,
+  ])
 
   const undiTables = useMemo(() => {
     const r = undiRound ?? liveRound
@@ -465,8 +493,9 @@ export function TournamentTablesTab({
     }
   }
 
-  if (roundTables.length === 0) {
-    return (
+  return (
+    <>
+      {roundTables.length === 0 ? (
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
           {isKo ? (
@@ -511,6 +540,15 @@ export function TournamentTablesTab({
                 }
                 primary
               />
+              <AdminToolButton
+                disabled={pending}
+                onClick={() => setManualOpen(true)}
+                label={
+                  isJadeChicken && liveRound === 1 && tournament.entryCount >= 8
+                    ? "Pick Players / Undi Manual"
+                    : "Undi Table Manual"
+                }
+              />
               {!isKo ? (
                 <AdminToolButton
                   disabled={pending}
@@ -534,11 +572,70 @@ export function TournamentTablesTab({
         )}
         {error ? <ErrorLine message={error} /> : null}
       </div>
-    )
-  }
-
-  return (
+      ) : (
     <div className="space-y-4">
+      {isJadeChicken ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            {
+              title: "1 · Grup A (1/2)",
+              sub:
+                liveRound === 1
+                  ? `${roundTables.length} meja · Main sekarang`
+                  : "Selesai",
+              active: liveRound === 1,
+              done: liveRound > 1,
+            },
+            {
+              title: "2 · Grup B (1/2)",
+              sub:
+                liveRound === 2
+                  ? roundTables.length > 0
+                    ? `${roundTables.length} meja · Main sekarang`
+                    : `${waitingRegisteredCount} menunggu roll`
+                  : liveRound < 2
+                    ? `${waitingRegisteredCount} menunggu R2`
+                    : "Selesai",
+              active: liveRound === 2,
+              done: liveRound > 2,
+            },
+            {
+              title: "3 · Revival",
+              sub: isCurrentRoundRevival
+                ? `${roundTables.length} meja · Pas 4`
+                : everRevivedExists && liveRound > 3
+                  ? "Selesai"
+                  : "Target 5 HU",
+              active: isCurrentRoundRevival,
+              done: everRevivedExists && !isCurrentRoundRevival && liveRound > 2,
+            },
+            {
+              title: "4 · Final",
+              sub: isLiveFinal ? "Target 6 HU · Fastest" : "16 → Juara 1–4",
+              active: isLiveFinal,
+              done: tournament.status === "COMPLETED",
+            },
+          ].map((stage) => (
+            <div
+              key={stage.title}
+              className={cn(
+                "rounded-xl border px-3 py-2 text-xs",
+                stage.active
+                  ? "border-jade-accent bg-jade-soft/70 font-semibold text-jade-ink"
+                  : stage.done
+                    ? "border-jade-ink/15 bg-white/70 text-muted-foreground"
+                    : "border-jade-ink/10 bg-white/40 text-muted-foreground",
+              )}
+            >
+              <p className="font-mono text-[10px] uppercase tracking-[0.12em]">
+                {stage.title}
+              </p>
+              <p className="mt-0.5 text-[11px]">{stage.sub}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {roundTables.length > 0 ? (
         <div className="rounded-xl border border-[#102A20]/10 bg-white px-3 py-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{liveRoundLabel}</span>
@@ -574,6 +671,11 @@ export function TournamentTablesTab({
             disabled={pending}
             onClick={() => void rollTables(false)}
             label="Re-roll round"
+          />
+          <AdminToolButton
+            disabled={pending}
+            onClick={() => setManualOpen(true)}
+            label="Undi Table Manual"
           />
           {!isKo ? (
             <AdminToolButton
@@ -872,6 +974,8 @@ export function TournamentTablesTab({
           </div>
         </div>
       ) : null}
+    </div>
+      )}
 
       <TournamentHandLogModal
         open={logOpen}
@@ -900,10 +1004,17 @@ export function TournamentTablesTab({
                 undiRound ?? liveRound,
                 registeredCount,
                 advancePerTable,
+                undiTables.length || undefined,
+                tournament.format,
+                isCurrentRoundRevival,
+                waitingRegisteredCount > 0,
               )
             : `Round ${undiRound ?? liveRound}`
         }
         tables={undiTables}
+        waitingPlayers={
+          (undiRound ?? liveRound) === 1 ? waitingRegisteredNames : []
+        }
         onClose={() => setUndiOpen(false)}
       />
 
@@ -915,7 +1026,25 @@ export function TournamentTablesTab({
         targetPoints={isJadeChicken ? 6 : undefined}
         onClose={() => setPodiumOpen(false)}
       />
-    </div>
+
+      <ManualTableModal
+        open={manualOpen}
+        tournamentId={tournament.id}
+        roundLabel={liveRoundLabel}
+        eligibleEntries={manualEligibleEntries}
+        existingTables={roundTables}
+        isRound1Split={
+          isJadeChicken && liveRound === 1 && tournament.entryCount >= 8
+        }
+        onClose={() => setManualOpen(false)}
+        onSaved={(r) => {
+          setManualOpen(false)
+          onRefresh()
+          setUndiRound(r)
+          setUndiOpen(true)
+        }}
+      />
+    </>
   )
 }
 
