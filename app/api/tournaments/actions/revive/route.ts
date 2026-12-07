@@ -2,8 +2,13 @@ import { NextResponse } from "next/server"
 
 import { getSessionUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import {
+  executeTableRoll,
+  koSurvivorEntries,
+} from "@/lib/tournaments/execute-table-roll"
 import { canAdministerTournament } from "@/lib/tournaments/staff"
 import { resolveTournamentStaff } from "@/lib/tournaments/staff-ids"
+import { isKnockoutTournamentFormat } from "@/lib/tournaments/types"
 
 export async function POST(request: Request) {
   const user = await getSessionUser()
@@ -16,6 +21,7 @@ export async function POST(request: Request) {
     entryId?: string
     entryIds?: string[]
     unrevive?: boolean
+    advanceDirectToFinal?: boolean
   }
   const tournamentId = body.tournamentId?.trim()
   if (!tournamentId) {
@@ -24,7 +30,20 @@ export async function POST(request: Request) {
 
   const tournament = await prisma.tournament.findUnique({
     where: { id: tournamentId },
-    include: { staff: { select: { userId: true, role: true } } },
+    include: {
+      staff: { select: { userId: true, role: true } },
+      entries: { select: { id: true, status: true, revivalsUsed: true } },
+      tables: {
+        select: {
+          roundNumber: true,
+          status: true,
+          seat1EntryId: true,
+          seat2EntryId: true,
+          seat3EntryId: true,
+          seat4EntryId: true,
+        },
+      },
+    },
   })
   if (!tournament) {
     return NextResponse.json({ error: "Tournament not found" }, { status: 404 })
@@ -41,7 +60,22 @@ export async function POST(request: Request) {
       { status: 400 },
     )
   }
-  if (tournament.format === "JADE_CHICKEN" && tournament.currentRound > 2) {
+  const everRevivedIds = new Set(
+    tournament.entries
+      .filter((e) => e.revivalsUsed > 0 || e.status === "REVIVED")
+      .map((e) => e.id),
+  )
+  const revivalRoundAlreadyFinished = tournament.tables.some((t) => {
+    if (t.roundNumber <= 1 || t.status !== "FINISHED") return false
+    const seated = [
+      t.seat1EntryId,
+      t.seat2EntryId,
+      t.seat3EntryId,
+      t.seat4EntryId,
+    ].filter((id): id is string => Boolean(id))
+    return seated.length > 0 && seated.every((id) => everRevivedIds.has(id))
+  })
+  if (revivalRoundAlreadyFinished) {
     return NextResponse.json(
       { error: "Revival round is already closed" },
       { status: 400 },
@@ -60,6 +94,68 @@ export async function POST(request: Request) {
     tournament.createdById,
     staff.panitiaUserIds,
   )
+
+  if (body.advanceDirectToFinal) {
+    if (!canAdmin) {
+      return NextResponse.json({ error: "Admin or panitia only" }, { status: 403 })
+    }
+    const waitingRegistered = tournament.entries.filter(
+      (e) => e.status === "REGISTERED",
+    )
+    if (waitingRegistered.length >= 2) {
+      return NextResponse.json(
+        { error: "Finish Round 2 (Grup B) before advancing Revival to Final" },
+        { status: 400 },
+      )
+    }
+    const revivedNow = tournament.entries.filter((e) => e.status === "REVIVED")
+    if (revivedNow.length === 0 || revivedNow.length > 4) {
+      return NextResponse.json(
+        { error: "Direct-to-Final is only available when 1–4 players are in Revival" },
+        { status: 400 },
+      )
+    }
+
+    const currentRoundHasTables = tournament.tables.some(
+      (t) => t.roundNumber === tournament.currentRound,
+    )
+    const targetRound = currentRoundHasTables
+      ? tournament.currentRound + 1
+      : tournament.currentRound
+
+    const rolled = await prisma.$transaction(async (tx) => {
+      await tx.tournamentEntry.updateMany({
+        where: { id: { in: revivedNow.map((e) => e.id) } },
+        data: {
+          status: "ACTIVE",
+          eliminatedRound: null,
+          score: 0,
+          finishPlace: null,
+        },
+      })
+      const freshEntries = await tx.tournamentEntry.findMany({
+        where: { tournamentId },
+      })
+      const survivors = koSurvivorEntries(freshEntries)
+      return executeTableRoll(tx, {
+        tournamentId,
+        tournamentStatus: tournament.status,
+        targetRound,
+        avoidFromRound: Math.max(1, targetRound - 1),
+        isKnockout: isKnockoutTournamentFormat(tournament.format),
+        existingTables: tournament.tables,
+        eligible: survivors,
+        allowReplaceEmptyRound: false,
+        format: tournament.format,
+      })
+    })
+
+    return NextResponse.json({
+      advancedDirectToFinal: true,
+      round: targetRound,
+      rolledTables: rolled.length,
+    })
+  }
 
   if (body.unrevive && body.entryId) {
     if (!canAdmin) {

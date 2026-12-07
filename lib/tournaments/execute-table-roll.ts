@@ -1,6 +1,7 @@
 import type {
   Prisma,
   TournamentEntry,
+  TournamentFormat,
   TournamentStatus,
   TournamentTable,
 } from "@prisma/client"
@@ -37,6 +38,7 @@ export async function executeTableRoll(
     finishRoundNumber?: number
     allowReplaceEmptyRound: boolean
     revivalOnly?: boolean
+    format?: TournamentFormat
   },
 ) {
   const {
@@ -50,12 +52,35 @@ export async function executeTableRoll(
     finishRoundNumber,
     allowReplaceEmptyRound,
     revivalOnly,
+    format,
   } = input
 
   if (eligible.length < 2) {
     throw new Error(
       "Need at least 2 eligible players to roll tables",
     )
+  }
+
+  // For Jade Chicken Round 1 with >= 8 registered players, split into two halves:
+  // Group A plays Round 1; the remaining REGISTERED players wait for Round 2 (Group B).
+  let roundPool = eligible
+  if (
+    format === "JADE_CHICKEN" &&
+    !revivalOnly &&
+    targetRound === 1 &&
+    eligible.length >= 8 &&
+    eligible.every((e) => e.status === "REGISTERED")
+  ) {
+    const halfTables = Math.max(1, Math.round(eligible.length / 8))
+    const groupACount = Math.min(eligible.length - 4, halfTables * 4)
+    if (groupACount >= 4) {
+      const shuffled = [...eligible]
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
+      }
+      roundPool = shuffled.slice(0, groupACount)
+    }
   }
 
   if (finishRoundNumber != null) {
@@ -90,7 +115,7 @@ export async function executeTableRoll(
   }
 
   const avoid = previousTableGroups(existingTables, avoidFromRound)
-  const plan = buildSeatingPlan(eligible, avoid)
+  const plan = buildSeatingPlan(roundPool, avoid)
 
   const created = []
   let tableNumber = 1
@@ -116,7 +141,7 @@ export async function executeTableRoll(
   if (!revivalOnly) {
     await tx.tournamentEntry.updateMany({
       where: {
-        id: { in: eligible.map((entry) => entry.id) },
+        id: { in: roundPool.map((entry) => entry.id) },
         status: "REGISTERED",
       },
       data: { status: "ACTIVE" },
@@ -147,7 +172,14 @@ export function rollEligibleEntries(
   entries: TournamentEntry[],
   isKnockout: boolean,
   targetRound: number,
+  format?: TournamentFormat,
 ) {
+  if (format === "JADE_CHICKEN" && targetRound === 2) {
+    const waitingGroupB = entries.filter((e) => e.status === "REGISTERED")
+    if (waitingGroupB.length >= 2) {
+      return waitingGroupB
+    }
+  }
   if (isKnockout && targetRound > 1) {
     const survivors = koSurvivorEntries(entries)
     if (survivors.length < 2) {

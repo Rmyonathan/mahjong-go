@@ -145,10 +145,12 @@ export function TournamentRevivalTab({
       .sort((a, b) => a.tableNumber - b.tableNumber)
   }, [tournament.tables, tournament.currentRound, tournament.status, everRevivedIdSet])
 
+  const waitingRegisteredCount = useMemo(
+    () => tournament.entries.filter((e) => e.status === "REGISTERED").length,
+    [tournament.entries],
+  )
   const revivalAlreadyDone =
-    tournament.status === "COMPLETED" ||
-    pastRevivalTables.length > 0 ||
-    (isJadeChicken && tournament.currentRound > 2)
+    tournament.status === "COMPLETED" || pastRevivalTables.length > 0
 
   const revivalTables =
     currentRevivalTables.length > 0 ? currentRevivalTables : pastRevivalTables
@@ -265,6 +267,33 @@ export function TournamentRevivalTab({
         return
       }
       onRefresh()
+    } catch {
+      setError("Network error")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function advanceDirectToFinal() {
+    setPending(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/tournaments/actions/revive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          advanceDirectToFinal: true,
+        }),
+      })
+      const data = (await response.json()) as { error?: string; round?: number }
+      if (!response.ok) {
+        setError(data.error ?? "Could not advance directly to Final")
+        return
+      }
+      onRefresh()
+      setUndiRound(data.round ?? tournament.currentRound)
+      setUndiOpen(true)
     } catch {
       setError("Network error")
     } finally {
@@ -458,7 +487,7 @@ export function TournamentRevivalTab({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Setelah Round 1 selesai (48 → 12 pemain), pilih pemain yang ikut Revival di bawah, lalu roll meja Revival di tab ini. Setelah semua meja Revival ditutup, <strong>pas 4 pemenang Revival</strong> akan digabung dengan 12 pemenang Round 1 menjadi <strong>Top 16</strong>.
+          Setelah Round 1 (Grup A) &amp; Round 2 (Grup B) selesai, pilih pemain yang ikut Revival di bawah, lalu roll meja Revival di tab ini. Setelah semua meja Revival ditutup, <strong>pas 4 pemenang Revival</strong> (fleksibel: misal 8 pemain / 2 meja → Top 2 per meja) akan masuk ke <strong>Final</strong>.
         </p>
       </div>
 
@@ -486,11 +515,36 @@ export function TournamentRevivalTab({
             Revived Roster ({revivedEntries.length}
             {isJadeChicken ? " / 16" : ""})
           </h3>
-          {canAdminister && tournamentOpen && revivedEntries.length >= 2 && revivalTables.length === 0 ? (
-            hasNonRevivalTablesInCurrentRound ? (
+          {canAdminister && tournamentOpen && revivedEntries.length >= 1 && revivalTables.length === 0 ? (
+            waitingRegisteredCount >= 2 ? (
+              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-jade-red">
+                Finish Round 2 (Grup B · {waitingRegisteredCount} waiting) first
+              </span>
+            ) : hasNonRevivalTablesInCurrentRound ? (
               <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-jade-red">
                 Close Round {tournament.currentRound} on Live tables first
               </span>
+            ) : revivedEntries.length <= 4 ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void advanceDirectToFinal()}
+                  className="tap-press h-10 rounded-full bg-jade-accent px-5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-white disabled:opacity-50"
+                >
+                  Advance All {revivedEntries.length} Directly to Final →
+                </button>
+                {revivedEntries.length >= 2 ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void rollRevivalTables()}
+                    className="tap-press h-10 rounded-full border border-jade-ink px-4 font-mono text-[10px] uppercase tracking-[0.12em] disabled:opacity-50"
+                  >
+                    Or Roll Revival Table
+                  </button>
+                ) : null}
+              </div>
             ) : (
               <button
                 type="button"
@@ -572,7 +626,7 @@ export function TournamentRevivalTab({
                 onClick={() => void closeRevivalAndAdvance()}
                 className="tap-press h-10 rounded-full bg-jade-accent px-5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-white disabled:opacity-50"
               >
-                Close Revival &amp; Roll Top 16 (Pas 4)
+                Close Revival &amp; Roll {isJadeChicken ? "Final" : "Top 16"} (Pas 4)
               </button>
               <button
                 type="button"

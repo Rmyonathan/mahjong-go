@@ -108,6 +108,12 @@ export async function advanceTournamentRound(
   const isRevivalRound =
     seatedAll.length > 0 &&
     seatedAll.every((id) => entryById.get(id)?.status === "REVIVED")
+  const waitingRegistered = tournament.entries.filter(
+    (e) => e.status === "REGISTERED",
+  )
+  const everRevivedExists = tournament.entries.some(
+    (e) => e.revivalsUsed > 0 || e.status === "REVIVED",
+  )
 
   const singleTablePlayerCount =
     koTables.length === 1
@@ -117,9 +123,16 @@ export async function advanceTournamentRound(
     isKnockout &&
     !isRevivalRound &&
     (isJadeChicken
-      ? roundNumber >= 3 ||
-        (koTables.length > 0 && koTables.length <= 4 && roundNumber > 1) ||
-        (koTables.length === 1 && singleTablePlayerCount <= 4)
+      ? (roundNumber >= 3 && waitingRegistered.length === 0) ||
+        (roundNumber === 2 &&
+          waitingRegistered.length === 0 &&
+          (!tournament.revivalEnabled || everRevivedExists) &&
+          koTables.length > 0 &&
+          koTables.length <= 4) ||
+        (koTables.length === 1 &&
+          singleTablePlayerCount <= 4 &&
+          waitingRegistered.length === 0 &&
+          (!tournament.revivalEnabled || everRevivedExists))
       : isFinalKoRound(
           roundNumber,
           koTables.length,
@@ -479,13 +492,22 @@ export async function advanceTournamentRound(
       })
       const survivors = koSurvivorEntries(freshEntries)
 
-      const pauseForRevival =
-        tournament.format === "JADE_CHICKEN" &&
-        tournament.revivalEnabled &&
-        roundNumber === 1 &&
-        !isRevivalRound
+      const pauseForGroupB =
+        isJadeChicken && roundNumber === 1 && waitingRegistered.length >= 2
 
-      if (!pauseForRevival && shouldRollNextKoRound(survivors.length, advancePerTable)) {
+      const pauseForRevival =
+        isJadeChicken &&
+        tournament.revivalEnabled &&
+        !isRevivalRound &&
+        !pauseForGroupB &&
+        !everRevivedExists &&
+        (roundNumber === 1 || roundNumber === 2)
+
+      if (
+        !pauseForGroupB &&
+        !pauseForRevival &&
+        shouldRollNextKoRound(survivors.length, advancePerTable)
+      ) {
         rolledTables = await executeTableRoll(tx, {
           tournamentId,
           tournamentStatus: tournament.status,
@@ -495,6 +517,7 @@ export async function advanceTournamentRound(
           existingTables: tournament.tables,
           eligible: survivors,
           allowReplaceEmptyRound: false,
+          format: tournament.format,
         })
       }
     } else {

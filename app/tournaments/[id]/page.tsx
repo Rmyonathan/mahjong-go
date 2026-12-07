@@ -306,6 +306,14 @@ function TournamentDetailInner() {
             <span className="rounded-full border border-jade-accent/30 bg-jade-soft px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-jade-accent">
               {tournamentStatusLabel(tournament.status)}
             </span>
+            <Link
+              href={`/tournaments/${tournament.id}/tv`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-jade-ink bg-jade-ink px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-white hover:opacity-90"
+            >
+              TV Screen ↗
+            </Link>
           </div>
           {showDevSim ? (
             <div className="flex flex-wrap gap-2">

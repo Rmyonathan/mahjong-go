@@ -77,6 +77,17 @@ export function TournamentTablesTab({
       tournament.tables.filter((table) => table.roundNumber === liveRound),
     [tournament.tables, liveRound],
   )
+  const waitingRegisteredCount = useMemo(
+    () => tournament.entries.filter((e) => e.status === "REGISTERED").length,
+    [tournament.entries],
+  )
+  const everRevivedExists = useMemo(
+    () =>
+      tournament.entries.some(
+        (e) => e.revivalsUsed > 0 || e.status === "REVIVED",
+      ),
+    [tournament.entries],
+  )
   const liveRoundLabel = isKo
     ? knockoutRoundLabel(
         liveRound,
@@ -84,6 +95,8 @@ export function TournamentTablesTab({
         advancePerTable,
         roundTables.length || undefined,
         tournament.format,
+        false,
+        waitingRegisteredCount > 0,
       )
     : `Round ${liveRound}`
   const revivedCount = useMemo(
@@ -109,9 +122,14 @@ export function TournamentTablesTab({
     isKo &&
     !isCurrentRoundRevival &&
     (isJadeChicken
-      ? liveRound >= 3 ||
-        (roundTables.length > 0 && roundTables.length <= 4 && liveRound > 1) ||
-        roundTables.length === 1
+      ? waitingRegisteredCount === 0 &&
+        (liveRound >= 3 ||
+          (roundTables.length > 0 &&
+            roundTables.length <= 4 &&
+            liveRound > 1 &&
+            (!tournament.revivalEnabled || everRevivedExists)) ||
+          (roundTables.length === 1 &&
+            (!tournament.revivalEnabled || everRevivedExists)))
       : isFinalKoRound(
           liveRound,
           roundTables.length,
@@ -484,7 +502,13 @@ export function TournamentTablesTab({
               <AdminToolButton
                 disabled={pending}
                 onClick={() => void rollTables(false)}
-                label="Create tables (roll)"
+                label={
+                  isJadeChicken && liveRound === 2 && waitingRegisteredCount >= 2
+                    ? `Roll Round 2 · Grup B (${waitingRegisteredCount} players)`
+                    : isJadeChicken && liveRound === 1 && tournament.entryCount >= 8
+                      ? `Roll Round 1 · Grup A (Half of ${tournament.entryCount})`
+                      : "Create tables (roll)"
+                }
                 primary
               />
               {!isKo ? (
@@ -562,9 +586,11 @@ export function TournamentTablesTab({
               disabled={pending || !allTablesClosed || !tournamentOpen}
               onClick={() => void closeKoRoundAndRoll()}
               label={
-                isCurrentRoundRevival
-                  ? "Close Revival & roll Top 16 (Pas 4)"
-                  : closeKoLabel
+                  isCurrentRoundRevival
+                    ? isJadeChicken
+                      ? "Close Revival & roll Final (Pas 4)"
+                      : "Close Revival & roll Top 16 (Pas 4)"
+                    : closeKoLabel
               }
               primary
             />

@@ -185,9 +185,7 @@ export function TournamentStandingsTab({
     ],
   )
   const revivalAlreadyDone =
-    tournament.status === "COMPLETED" ||
-    pastRevivalExists ||
-    (tournament.format === "JADE_CHICKEN" && tournament.currentRound > 2)
+    tournament.status === "COMPLETED" || pastRevivalExists
   const remainingRevivalSlots =
     tournament.format === "JADE_CHICKEN"
       ? Math.max(0, 16 - revivedCount)

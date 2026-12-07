@@ -78,7 +78,12 @@ export async function POST(request: Request) {
   try {
     eligible = revivalOnly
       ? tournament.entries.filter((e) => e.status === "REVIVED")
-      : rollEligibleEntries(tournament.entries, isKnockout, targetRound)
+      : rollEligibleEntries(
+          tournament.entries,
+          isKnockout,
+          targetRound,
+          tournament.format,
+        )
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Cannot roll tables"
@@ -119,6 +124,7 @@ export async function POST(request: Request) {
         finishRoundNumber: finishRound,
         allowReplaceEmptyRound: !body.advanceRound,
         revivalOnly,
+        format: tournament.format,
       })
     })
 

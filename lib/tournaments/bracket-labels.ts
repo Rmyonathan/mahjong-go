@@ -11,13 +11,20 @@ export function knockoutRoundLabel(
   actualTableCount?: number,
   format?: ApiTournamentFormat,
   isRevivalRound?: boolean,
+  hasWaitingRegistered?: boolean,
 ) {
   if (isRevivalRound) return "Revival Round"
 
   if (format === "JADE_CHICKEN") {
-    if (roundNumber >= 3) return "Final"
+    if (roundNumber === 1) return "Round 1 · Grup A"
+    if (roundNumber === 2 && (hasWaitingRegistered || (actualTableCount ?? 0) > 4)) {
+      return "Round 2 · Grup B"
+    }
+    if (roundNumber >= 3 && !hasWaitingRegistered) return "Final"
     if (actualTableCount != null && actualTableCount > 0) {
-      if (actualTableCount <= 4 && roundNumber > 1) return "Final"
+      if (actualTableCount <= 4 && roundNumber > 1 && !hasWaitingRegistered) {
+        return "Final"
+      }
       return `Round ${roundNumber}`
     }
   }
