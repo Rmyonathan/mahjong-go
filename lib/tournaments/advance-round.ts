@@ -305,6 +305,7 @@ export async function advanceTournamentRound(
         place: number
         score: number
         reachedTargetAt: string | null
+        lastWinAt: string | null
       }[] = []
       const perTableAnalysis = new Map<
         number,
@@ -346,6 +347,7 @@ export async function advanceTournamentRound(
             place: i + 1,
             score: res.score,
             reachedTargetAt: res.reachedTargetAt,
+            lastWinAt: res.lastWinAt,
           })
         }
         perTableAnalysis.set(
@@ -363,14 +365,23 @@ export async function advanceTournamentRound(
       runnersUp.sort((a, b) => {
         if (a.place !== b.place) return a.place - b.place
         if (a.reachedTargetAt && b.reachedTargetAt) {
-          return (
+          const diff =
             new Date(a.reachedTargetAt).getTime() -
             new Date(b.reachedTargetAt).getTime()
-          )
-        }
-        if (a.reachedTargetAt) return -1
-        if (b.reachedTargetAt) return 1
-        return b.score - a.score
+          if (diff !== 0) return diff
+        } else if (a.reachedTargetAt) return -1
+        else if (b.reachedTargetAt) return 1
+
+        if (b.score !== a.score) return b.score - a.score
+
+        if (a.lastWinAt && b.lastWinAt) {
+          const diff =
+            new Date(a.lastWinAt).getTime() - new Date(b.lastWinAt).getTime()
+          if (diff !== 0) return diff
+        } else if (a.lastWinAt) return -1
+        else if (b.lastWinAt) return 1
+
+        return a.entryId.localeCompare(b.entryId)
       })
       const needed = Math.max(0, REVIVAL_SLOTS - tableWinners.length)
       const extraWinners = runnersUp.slice(0, needed).map((r) => r.entryId)

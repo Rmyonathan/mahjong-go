@@ -165,7 +165,9 @@ export function TournamentTablesTab({
   const roundTargetPoints = isJadeChicken
     ? isLiveFinal
       ? 6
-      : 5
+      : isCurrentRoundRevival
+        ? 4
+        : 5
     : 0
 
   const selectedTableAnalysis = useMemo(() => {
@@ -676,7 +678,7 @@ export function TournamentTablesTab({
                 ? `${roundTables.length} meja · Pas 4`
                 : everRevivedExists && liveRound > 3
                   ? "Selesai"
-                  : "Target 5 HU",
+                  : "Target 4 HU",
               active: isCurrentRoundRevival,
               done: everRevivedExists && !isCurrentRoundRevival && liveRound > 2,
             },

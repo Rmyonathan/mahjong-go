@@ -58,7 +58,7 @@ export function TournamentRevivalTab({
   const [editingTable, setEditingTable] = useState(false)
 
   const isJadeChicken = tournament.format === "JADE_CHICKEN"
-  const targetPoints = isJadeChicken ? 5 : 0
+  const targetPoints = isJadeChicken ? 4 : 0
   const maxRevivalSlots = isJadeChicken ? 16 : 999
   const tournamentOpen = tournament.status !== "COMPLETED"
 
@@ -537,7 +537,7 @@ export function TournamentRevivalTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-jade-accent">
-              Revival Round · Target {isJadeChicken ? "5 HU" : "Top Score"} · Pas 4 Lolos ke Top 16
+              Revival Round · Target {isJadeChicken ? "4 HU" : "Top Score"} · Pas 4 Lolos ke Final
             </p>
             <h2 className="mt-0.5 font-serif text-xl">
               Revived Players &amp; Revival Tables

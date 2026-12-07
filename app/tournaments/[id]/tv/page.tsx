@@ -19,6 +19,11 @@ import {
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { knockoutRoundLabel } from "@/lib/tournaments/bracket-labels"
+import {
+  analyzeTableHands,
+  computeRevivalAdvancingSet,
+  rankByFastestTarget,
+} from "@/lib/tournaments/jade-chicken-ranking"
 import { advancingEntryIdsForTable } from "@/lib/tournaments/round-table-scores"
 import { BYE_SEAT_LABEL } from "@/lib/tournaments/table-roll"
 import {
@@ -235,7 +240,13 @@ function TvScreenInner() {
         : currentRoundTables.length === 1),
   )
 
-  const targetPoints = isJadeChicken ? (isCurrentRoundFinal ? 6 : 5) : 0
+  const targetPoints = isJadeChicken
+    ? isCurrentRoundFinal
+      ? 6
+      : isCurrentRoundRevival
+        ? 4
+        : 5
+    : 0
 
   const currentRoundLabel = useMemo(() => {
     if (!tournament) return "Round"
@@ -381,6 +392,15 @@ function TvScreenInner() {
     return rows
   }, [tournament, currentRoundTables, advancePerTable, roundAnalytics])
 
+  const serializedHands = useMemo(
+    () =>
+      (tournament?.hands ?? []).map((h) => ({
+        ...h,
+        deltasJson: JSON.stringify(h.deltas.map((d) => d.delta)),
+      })),
+    [tournament?.hands],
+  )
+
   // Knockout rounds grouped
   const knockoutRounds = useMemo(() => {
     if (!tournament) return []
@@ -402,6 +422,7 @@ function TvScreenInner() {
           seatedIds.every((eid) => everRevivedIds.has(eid))
         return {
           roundNumber,
+          isRevival,
           label: isKo
             ? knockoutRoundLabel(
                 roundNumber,
@@ -887,20 +908,46 @@ function TvScreenInner() {
                     </div>
 
                     <div className="mt-3 max-h-[68vh] space-y-3 overflow-y-auto pr-1">
-                      {round.tables.map((table) => {
-                        const seatIds = table.seats.map((s) => s.entryId)
-                        const scores = new Map<string, number>()
-                        for (const s of table.seats) {
-                          if (s.entryId) scores.set(s.entryId, s.roundScore ?? 0)
-                        }
-                        const advSet = new Set(
-                          advancingEntryIdsForTable(
-                            seatIds,
-                            scores,
-                            advancePerTable,
-                          ),
-                        )
-                        const finished = table.status === "FINISHED"
+                      {(() => {
+                        const revivalAdv = round.isRevival
+                          ? computeRevivalAdvancingSet(
+                              round.tables.map((t) => ({
+                                id: t.id,
+                                seatEntryIds: t.seats.map((s) => s.entryId),
+                              })),
+                              serializedHands,
+                              4,
+                            )
+                          : null
+
+                        return round.tables.map((table) => {
+                          const seatIds = table.seats.map((s) => s.entryId)
+                          const scores = new Map<string, number>()
+                          for (const s of table.seats) {
+                            if (s.entryId) scores.set(s.entryId, s.roundScore ?? 0)
+                          }
+                          const advSet = revivalAdv
+                            ? revivalAdv
+                            : new Set(
+                                isJadeChicken
+                                  ? rankByFastestTarget(
+                                      seatIds,
+                                      analyzeTableHands(
+                                        serializedHands,
+                                        table.id,
+                                        seatIds,
+                                        round.label === "Final" ? 6 : 5,
+                                      ),
+                                    )
+                                      .slice(0, advancePerTable)
+                                      .map((r) => r.entryId)
+                                  : advancingEntryIdsForTable(
+                                      seatIds,
+                                      scores,
+                                      advancePerTable,
+                                    ),
+                              )
+                          const finished = table.status === "FINISHED"
 
                         return (
                           <div
@@ -945,7 +992,8 @@ function TvScreenInner() {
                             </ul>
                           </div>
                         )
-                      })}
+                      })
+                      })()}
                     </div>
                   </section>
                 ))}

@@ -1,7 +1,7 @@
 import type { TournamentHand } from "@prisma/client"
 
 export const JADE_CHICKEN_PRELIM_TARGET = 5
-export const JADE_CHICKEN_REVIVAL_TARGET = 5
+export const JADE_CHICKEN_REVIVAL_TARGET = 4
 export const JADE_CHICKEN_FINAL_TARGET = 6
 
 export function getJadeChickenRoundTarget(options: {
@@ -183,4 +183,74 @@ export function rankByFastestTarget(
     lastWinAt: analysis.lastWinAt.get(entryId) ?? null,
     place: index + 1,
   }))
+}
+
+/**
+ * Computes the exact pas-4 advancing entry IDs across all tables in a Revival round:
+ * picks #1 from each table, then fills remaining slots up to 4 by best place (#2s),
+ * earliest target/score timestamp, and highest score.
+ */
+export function computeRevivalAdvancingSet(
+  tables: { id: string; seatEntryIds: (string | null)[] }[],
+  hands: Parameters<typeof analyzeTableHands>[0],
+  targetPoints = JADE_CHICKEN_REVIVAL_TARGET,
+  slots = 4,
+): Set<string> {
+  const tableWinners: string[] = []
+  const runnersUp: {
+    entryId: string
+    place: number
+    score: number
+    reachedTargetAt: string | null
+    lastWinAt: string | null
+  }[] = []
+
+  for (const table of tables) {
+    const analysis = analyzeTableHands(
+      hands,
+      table.id,
+      table.seatEntryIds,
+      targetPoints,
+    )
+    const ranked = rankByFastestTarget(table.seatEntryIds, analysis)
+    if (ranked[0]) tableWinners.push(ranked[0].entryId)
+    for (let i = 1; i < ranked.length; i++) {
+      const r = ranked[i]!
+      runnersUp.push({
+        entryId: r.entryId,
+        place: i + 1,
+        score: r.score,
+        reachedTargetAt: r.reachedTargetAt,
+        lastWinAt: r.lastWinAt,
+      })
+    }
+  }
+
+  runnersUp.sort((a, b) => {
+    if (a.place !== b.place) return a.place - b.place
+    if (a.reachedTargetAt && b.reachedTargetAt) {
+      const diff =
+        new Date(a.reachedTargetAt).getTime() -
+        new Date(b.reachedTargetAt).getTime()
+      if (diff !== 0) return diff
+    } else if (a.reachedTargetAt) return -1
+    else if (b.reachedTargetAt) return 1
+
+    if (b.score !== a.score) return b.score - a.score
+
+    if (a.lastWinAt && b.lastWinAt) {
+      const diff =
+        new Date(a.lastWinAt).getTime() - new Date(b.lastWinAt).getTime()
+      if (diff !== 0) return diff
+    } else if (a.lastWinAt) return -1
+    else if (b.lastWinAt) return 1
+
+    return a.entryId.localeCompare(b.entryId)
+  })
+
+  const needed = Math.max(0, slots - tableWinners.length)
+  return new Set([
+    ...tableWinners,
+    ...runnersUp.slice(0, needed).map((r) => r.entryId),
+  ])
 }

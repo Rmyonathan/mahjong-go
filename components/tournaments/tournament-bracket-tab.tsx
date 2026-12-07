@@ -8,6 +8,11 @@ import {
   isFinalKoRound,
 } from "@/lib/tournaments/ko-finals"
 import {
+  analyzeTableHands,
+  computeRevivalAdvancingSet,
+  rankByFastestTarget,
+} from "@/lib/tournaments/jade-chicken-ranking"
+import {
   advancingEntryIdsForTable,
   rankSeatedByRoundScore,
 } from "@/lib/tournaments/round-table-scores"
@@ -54,6 +59,15 @@ export function TournamentBracketTab({
           .map((e) => e.id),
       ),
     [tournament.entries],
+  )
+
+  const serializedHands = useMemo(
+    () =>
+      tournament.hands.map((h) => ({
+        ...h,
+        deltasJson: JSON.stringify(h.deltas.map((d) => d.delta)),
+      })),
+    [tournament.hands],
   )
 
   const rounds = useMemo(() => {
@@ -125,7 +139,19 @@ export function TournamentBracketTab({
           per table advance (highest round score; ties broken consistently).
         </p>
       ) : null}
-      {rounds.map((round) => (
+      {rounds.map((round) => {
+        const revivalAdvanceIds = round.isRevivalRound
+          ? computeRevivalAdvancingSet(
+              round.tables.map((t) => ({
+                id: t.id,
+                seatEntryIds: t.seats.map((s) => s.entryId),
+              })),
+              serializedHands,
+              4,
+            )
+          : null
+
+        return (
         <section key={round.roundNumber}>
           <h3 className="font-serif text-xl uppercase">{round.label}</h3>
           <ul className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -137,22 +163,38 @@ export function TournamentBracketTab({
                   scores.set(seat.entryId, seat.roundScore ?? 0)
                 }
               }
-              const isFinal = isFinalKoRound(
-                round.roundNumber,
-                round.tables.length,
-                registeredCount,
-                advancePerTable,
-              )
+              const isFinal =
+                round.label === "Final" ||
+                isFinalKoRound(
+                  round.roundNumber,
+                  round.tables.length,
+                  registeredCount,
+                  advancePerTable,
+                )
               const ranked = rankSeatedByRoundScore(seatIds, scores)
-              const advanceIds = new Set(
-                isFinal
-                  ? ranked.slice(0, 3)
-                  : advancingEntryIdsForTable(
-                      seatIds,
-                      scores,
-                      advancePerTable,
-                    ),
-              )
+              const advanceIds = revivalAdvanceIds
+                ? revivalAdvanceIds
+                : new Set(
+                    tournament.format === "JADE_CHICKEN"
+                      ? rankByFastestTarget(
+                          seatIds,
+                          analyzeTableHands(
+                            serializedHands,
+                            table.id,
+                            seatIds,
+                            isFinal ? 6 : 5,
+                          ),
+                        )
+                          .slice(0, isFinal ? 1 : advancePerTable)
+                          .map((r) => r.entryId)
+                      : isFinal
+                        ? ranked.slice(0, 3)
+                        : advancingEntryIdsForTable(
+                            seatIds,
+                            scores,
+                            advancePerTable,
+                          ),
+                  )
               const tableFinished = table.status === "FINISHED"
               const badge = table.isKnockoutMatch
                 ? finalTableBadgeLabel(
@@ -232,7 +274,8 @@ export function TournamentBracketTab({
             })}
           </ul>
         </section>
-      ))}
+        )
+      })}
     </div>
   )
 }
