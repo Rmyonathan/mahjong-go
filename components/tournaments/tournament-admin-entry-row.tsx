@@ -56,6 +56,30 @@ export function TournamentAdminEntryControls({
     }
   }
 
+  async function removeEntry() {
+    if (
+      !window.confirm(
+        `Remove "${entry.playerName}" from this tournament roster?`,
+      )
+    ) {
+      return
+    }
+    setPending(true)
+    try {
+      const response = await fetch(`/api/tournaments/actions/entries`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId,
+          entryId: entry.id,
+        }),
+      })
+      if (response.ok) onUpdated()
+    } finally {
+      setPending(false)
+    }
+  }
+
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
       <select
@@ -85,6 +109,14 @@ export function TournamentAdminEntryControls({
         className="rounded border border-jade-ink px-2 py-1 font-mono text-[9px] uppercase disabled:opacity-50"
       >
         Save
+      </button>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => void removeEntry()}
+        className="rounded border border-jade-red/40 px-2 py-1 font-mono text-[9px] uppercase text-jade-red hover:bg-jade-red hover:text-white disabled:opacity-50"
+      >
+        Delete
       </button>
     </div>
   )

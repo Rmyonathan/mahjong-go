@@ -25,6 +25,7 @@ import {
   rankByFastestTarget,
 } from "@/lib/tournaments/jade-chicken-ranking"
 import { advancingEntryIdsForTable } from "@/lib/tournaments/round-table-scores"
+import { canAdministerTournament } from "@/lib/tournaments/staff"
 import { BYE_SEAT_LABEL } from "@/lib/tournaments/table-roll"
 import {
   isKnockoutTournamentFormat,
@@ -44,6 +45,7 @@ const TV_VIEWS: { id: TvView; label: string }[] = [
 ]
 
 const WIND_GLYPHS = ["東 TONG", "南 NAN", "西 XI", "北 PEI"]
+const DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"]
 
 function formatClock(iso: string | null) {
   if (!iso) return "—"
@@ -71,15 +73,21 @@ function TvScreenInner() {
 
   const [view, setView] = useState<TvView>(initialView)
   const [tournament, setTournament] = useState<ApiTournamentDetail | null>(null)
+  const [authUser, setAuthUser] = useState<{
+    id: string
+    role?: "ADMIN" | "MEMBER"
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [autoRotate, setAutoRotate] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [rollingTv, setRollingTv] = useState(false)
 
-  // Undian animation state
+  // Undian dice-roll per-player animation state
   const [undiShuffling, setUndiShuffling] = useState(false)
   const [undiTick, setUndiTick] = useState(0)
+  const [revealedSeatCount, setRevealedSeatCount] = useState(0)
   const prevTableIdsKeyRef = useRef<string>("")
 
   const refresh = useCallback(async () => {
@@ -106,9 +114,19 @@ function TvScreenInner() {
 
   useEffect(() => {
     void refresh()
+    void fetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) return null
+        const data = (await res.json()) as {
+          user?: { id: string; role?: "ADMIN" | "MEMBER" } | null
+        }
+        return data.user ?? null
+      })
+      .then(setAuthUser)
+      .catch(() => setAuthUser(null))
     const timer = window.setInterval(() => {
       void refresh()
-    }, 4000)
+    }, 3500)
     return () => window.clearInterval(timer)
   }, [refresh])
 
@@ -143,22 +161,46 @@ function TvScreenInner() {
   const triggerUndiShuffle = useCallback(() => {
     setUndiShuffling(true)
     setUndiTick(0)
+    setRevealedSeatCount(0)
   }, [])
+
+  const totalUndiSeats = useMemo(
+    () =>
+      (tournament?.tables ?? [])
+        .filter((t) => t.roundNumber === tournament?.currentRound)
+        .reduce((sum, t) => sum + t.seats.length, 0),
+    [tournament?.tables, tournament?.currentRound],
+  )
 
   useEffect(() => {
     if (!undiShuffling) return
-    const interval = window.setInterval(() => {
+    const tickTimer = window.setInterval(() => {
       setUndiTick((t) => t + 1)
-    }, 100)
-    const done = window.setTimeout(() => {
-      window.clearInterval(interval)
-      setUndiShuffling(false)
-    }, 2200)
+    }, 90)
+
+    let revealTimer: number | undefined
+    const warmup = window.setTimeout(() => {
+      setRevealedSeatCount(1)
+      revealTimer = window.setInterval(() => {
+        setRevealedSeatCount((prev) => {
+          const next = prev + 1
+          if (totalUndiSeats > 0 && next >= totalUndiSeats) {
+            window.clearInterval(tickTimer)
+            if (revealTimer) window.clearInterval(revealTimer)
+            setUndiShuffling(false)
+            return totalUndiSeats
+          }
+          return next
+        })
+      }, 380)
+    }, 950)
+
     return () => {
-      window.clearInterval(interval)
-      window.clearTimeout(done)
+      window.clearInterval(tickTimer)
+      window.clearTimeout(warmup)
+      if (revealTimer) window.clearInterval(revealTimer)
     }
-  }, [undiShuffling])
+  }, [undiShuffling, totalUndiSeats])
 
   const isKo = tournament ? isKnockoutTournamentFormat(tournament.format) : false
   const isJadeChicken = tournament?.format === "JADE_CHICKEN"
@@ -177,9 +219,14 @@ function TvScreenInner() {
       .sort((a, b) => a.tableNumber - b.tableNumber)
   }, [tournament])
 
-  // Auto-trigger Undian animation when new round tables appear while on Undian view
+  // Auto-trigger Undian dice-roll animation when new/re-rolled tables appear from app
   useEffect(() => {
-    const key = currentRoundTables.map((t) => t.id).join(",")
+    const key = currentRoundTables
+      .map(
+        (t) =>
+          `${t.roundNumber}:${t.id}:${t.seats.map((s) => s.entryId ?? "").join(",")}`,
+      )
+      .join("|")
     if (
       prevTableIdsKeyRef.current &&
       key &&
@@ -190,6 +237,43 @@ function TvScreenInner() {
     }
     prevTableIdsKeyRef.current = key
   }, [currentRoundTables, view, triggerUndiShuffle])
+
+  const canAdminister = Boolean(
+    authUser &&
+      tournament &&
+      canAdministerTournament(
+        authUser.id,
+        authUser.role ?? "MEMBER",
+        tournament.createdById,
+        tournament.panitiaUserIds ?? [],
+      ),
+  )
+
+  async function handleTvRollUndi() {
+    if (!tournament || rollingTv) return
+    setRollingTv(true)
+    try {
+      const res = await fetch(`/api/tournaments/actions/tables-roll`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tournamentId: tournament.id,
+          advanceRound: false,
+          finishPreviousRound: true,
+          revivalOnly: isCurrentRoundRevival,
+        }),
+      })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) {
+        window.alert(data.error ?? "Could not roll tables")
+        return
+      }
+      await refresh()
+      triggerUndiShuffle()
+    } finally {
+      setRollingTv(false)
+    }
+  }
 
   const everRevivedIds = useMemo(
     () =>
@@ -1026,15 +1110,45 @@ function TvScreenInner() {
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={triggerUndiShuffle}
-                disabled={currentRoundTables.length === 0 || undiShuffling}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-500 px-5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#07150F] disabled:opacity-40"
-              >
-                <Shuffle className="size-3.5" />
-                {undiShuffling ? "Shuffling…" : "Animate Undi Draw"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {canAdminister && tournament.status !== "COMPLETED" ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleTvRollUndi()}
+                    disabled={rollingTv || undiShuffling}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-amber-400 px-5 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#07150F] disabled:opacity-40"
+                  >
+                    <span className={rollingTv ? "animate-spin" : ""}>🎲</span>
+                    {rollingTv
+                      ? "Rolling…"
+                      : currentRoundTables.length > 0
+                        ? "Re-roll & Undi"
+                        : `Roll & Undi ${currentRoundLabel}`}
+                  </button>
+                ) : null}
+                {undiShuffling ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRevealedSeatCount(totalUndiSeats)
+                      setUndiShuffling(false)
+                    }}
+                    className="inline-flex h-10 items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 font-mono text-[11px] uppercase tracking-[0.14em] text-white"
+                  >
+                    Skip Animation
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={triggerUndiShuffle}
+                    disabled={currentRoundTables.length === 0}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-500 px-5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#07150F] disabled:opacity-40"
+                  >
+                    <Shuffle className="size-3.5" />
+                    Replay Dice Undi
+                  </button>
+                )}
+              </div>
             </div>
 
             {currentRoundTables.length === 0 ? (
@@ -1071,6 +1185,13 @@ function TvScreenInner() {
                     </p>
                     <ul className="mt-2.5 space-y-1.5">
                       {table.seats.map((seat, seatIdx) => {
+                        const globalSeatIdx = tableIdx * 4 + seatIdx
+                        const isRevealed =
+                          !undiShuffling || globalSeatIdx < revealedSeatCount
+                        const isRollingNow =
+                          undiShuffling && globalSeatIdx === revealedSeatCount
+                        const diceFace =
+                          DICE_FACES[(undiTick + globalSeatIdx) % DICE_FACES.length]
                         const randomName =
                           undiPoolNames.length > 0
                             ? undiPoolNames[
@@ -1081,15 +1202,43 @@ function TvScreenInner() {
                         return (
                           <li
                             key={seatIdx}
-                            className="flex items-center justify-between rounded-lg bg-black/25 px-2.5 py-1.5 text-sm"
+                            className={cn(
+                              "flex items-center justify-between rounded-lg px-2.5 py-1.5 text-sm transition-all duration-300",
+                              isRollingNow
+                                ? "border border-amber-400 bg-amber-400/25 scale-[1.02]"
+                                : isRevealed && undiShuffling
+                                  ? "border border-emerald-400/40 bg-emerald-500/20"
+                                  : "bg-black/25",
+                            )}
                           >
-                            <span className="font-mono text-[10px] text-white/50">
-                              {WIND_GLYPHS[seatIdx]}
+                            <span className="flex items-center gap-1.5 font-mono text-[10px] text-white/60">
+                              <span>{WIND_GLYPHS[seatIdx]}</span>
+                              {!isRevealed ? (
+                                <span
+                                  className={cn(
+                                    "text-base leading-none",
+                                    isRollingNow
+                                      ? "animate-bounce text-amber-300"
+                                      : "text-white/40",
+                                  )}
+                                >
+                                  {diceFace}
+                                </span>
+                              ) : null}
                             </span>
-                            <span className="font-medium text-white">
-                              {undiShuffling
-                                ? randomName
-                                : seat.playerName ?? BYE_SEAT_LABEL}
+                            <span
+                              className={cn(
+                                "font-medium",
+                                isRollingNow
+                                  ? "text-amber-200"
+                                  : isRevealed
+                                    ? "text-white"
+                                    : "text-white/45",
+                              )}
+                            >
+                              {isRevealed
+                                ? seat.playerName ?? BYE_SEAT_LABEL
+                                : randomName}
                             </span>
                           </li>
                         )

@@ -7,6 +7,7 @@ import type { ApiTournamentTable } from "@/lib/tournaments/types"
 import { cn } from "@/lib/utils"
 
 const WIND_GLYPHS = ["東 TONG", "南 NAN", "西 XI", "北 PEI"]
+const DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"]
 
 export function UndiTableModal({
   open,
@@ -25,6 +26,12 @@ export function UndiTableModal({
 }) {
   const [phase, setPhase] = useState<"shuffling" | "revealed">("shuffling")
   const [tick, setTick] = useState(0)
+  const [revealedCount, setRevealedCount] = useState(0)
+
+  const totalSeats = useMemo(
+    () => tables.reduce((sum, t) => sum + t.seats.length, 0),
+    [tables],
+  )
 
   const allNames = useMemo(() => {
     const list: string[] = []
@@ -43,21 +50,35 @@ export function UndiTableModal({
     if (!open) return
     setPhase("shuffling")
     setTick(0)
+    setRevealedCount(0)
 
     const interval = window.setInterval(() => {
       setTick((prev) => prev + 1)
-    }, 110)
+    }, 90)
 
-    const doneTimer = window.setTimeout(() => {
-      window.clearInterval(interval)
-      setPhase("revealed")
-    }, 1700)
+    let revealTimer: number | undefined
+    const warmup = window.setTimeout(() => {
+      setRevealedCount(1)
+      revealTimer = window.setInterval(() => {
+        setRevealedCount((prev) => {
+          const next = prev + 1
+          if (totalSeats > 0 && next >= totalSeats) {
+            window.clearInterval(interval)
+            if (revealTimer) window.clearInterval(revealTimer)
+            setPhase("revealed")
+            return totalSeats
+          }
+          return next
+        })
+      }, 360)
+    }, 900)
 
     return () => {
       window.clearInterval(interval)
-      window.clearTimeout(doneTimer)
+      window.clearTimeout(warmup)
+      if (revealTimer) window.clearInterval(revealTimer)
     }
-  }, [open, tables])
+  }, [open, tables, totalSeats])
 
   if (!open || tables.length === 0) return null
 
@@ -118,6 +139,13 @@ export function UndiTableModal({
               </p>
               <ul className="mt-2 space-y-1.5">
                 {table.seats.map((seat, seatIdx) => {
+                  const globalSeatIdx = tableIdx * 4 + seatIdx
+                  const isRevealed =
+                    phase === "revealed" || globalSeatIdx < revealedCount
+                  const isRollingNow =
+                    phase === "shuffling" && globalSeatIdx === revealedCount
+                  const diceFace =
+                    DICE_FACES[(tick + globalSeatIdx) % DICE_FACES.length]
                   const fakeName =
                     allNames.length > 0
                       ? allNames[
@@ -128,19 +156,31 @@ export function UndiTableModal({
                     <li
                       key={seatIdx}
                       className={cn(
-                        "flex items-center justify-between rounded border px-2.5 py-1.5 text-xs transition-colors",
-                        phase === "shuffling"
-                          ? "border-jade-ink/20 bg-parchment/70"
-                          : "border-jade-ink/15 bg-white",
+                        "flex items-center justify-between rounded border px-2.5 py-1.5 text-xs transition-all duration-300",
+                        isRollingNow
+                          ? "border-jade-gold bg-jade-gold/25 font-semibold"
+                          : isRevealed && phase === "shuffling"
+                            ? "border-jade-accent/40 bg-jade-soft/60"
+                            : phase === "shuffling"
+                              ? "border-jade-ink/20 bg-parchment/70"
+                              : "border-jade-ink/15 bg-white",
                       )}
                     >
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {WIND_GLYPHS[seatIdx]}
+                      <span className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                        <span>{WIND_GLYPHS[seatIdx]}</span>
+                        {!isRevealed ? (
+                          <span
+                            className={cn(
+                              "text-sm leading-none",
+                              isRollingNow ? "animate-bounce text-jade-ink" : "opacity-50",
+                            )}
+                          >
+                            {diceFace}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="font-medium">
-                        {phase === "shuffling"
-                          ? fakeName
-                          : seat.playerName ?? "BYE"}
+                        {isRevealed ? seat.playerName ?? "BYE" : fakeName}
                       </span>
                     </li>
                   )

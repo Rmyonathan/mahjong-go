@@ -3,6 +3,8 @@ import type { TournamentEntryStatus } from "@prisma/client"
 
 import { getSessionUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { canAdministerTournament } from "@/lib/tournaments/staff"
+import { resolveTournamentStaff } from "@/lib/tournaments/staff-ids"
 
 const ADMIN_STATUSES: TournamentEntryStatus[] = [
   "ACTIVE",
@@ -82,4 +84,58 @@ export async function PATCH(request: Request) {
     data,
   })
   return NextResponse.json({ entry: updated })
+}
+
+export async function DELETE(request: Request) {
+  const user = await getSessionUser()
+  if (!user) {
+    return NextResponse.json({ error: "Login required" }, { status: 401 })
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    tournamentId?: string
+    entryId?: string
+  }
+  const tournamentId = body.tournamentId?.trim()
+  const entryId = body.entryId?.trim()
+  if (!tournamentId || !entryId) {
+    return NextResponse.json(
+      { error: "tournamentId and entryId required" },
+      { status: 400 },
+    )
+  }
+
+  const tournament = await prisma.tournament.findUnique({
+    where: { id: tournamentId },
+    include: { staff: { select: { userId: true, role: true } } },
+  })
+  if (!tournament) {
+    return NextResponse.json({ error: "Tournament not found" }, { status: 404 })
+  }
+
+  const staff = resolveTournamentStaff({
+    panitiaUserId: tournament.panitiaUserId,
+    wasitUserId: tournament.wasitUserId,
+    staff: tournament.staff,
+  })
+  if (
+    !canAdministerTournament(
+      user.id,
+      user.role,
+      tournament.createdById,
+      staff.panitiaUserIds,
+    )
+  ) {
+    return NextResponse.json({ error: "Admin or panitia only" }, { status: 403 })
+  }
+
+  const entry = await prisma.tournamentEntry.findFirst({
+    where: { id: entryId, tournamentId },
+  })
+  if (!entry) {
+    return NextResponse.json({ error: "Entry not found" }, { status: 404 })
+  }
+
+  await prisma.tournamentEntry.delete({ where: { id: entry.id } })
+  return NextResponse.json({ deleted: true, entryId: entry.id })
 }

@@ -100,19 +100,24 @@ export async function executeTableRoll(
   } else if (
     format === "JADE_CHICKEN" &&
     !revivalOnly &&
-    targetRound === 1 &&
-    eligible.length >= 8 &&
-    eligible.every((e) => e.status === "REGISTERED")
+    targetRound === 1
   ) {
-    const halfTables = Math.max(1, Math.round(eligible.length / 8))
-    const groupACount = Math.min(eligible.length - 4, halfTables * 4)
-    if (groupACount >= 4) {
-      const shuffled = [...eligible]
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
+    const activeAlready = eligible.filter((e) => e.status === "ACTIVE")
+    const registeredWaiting = eligible.filter((e) => e.status === "REGISTERED")
+    if (activeAlready.length >= 2 && registeredWaiting.length >= 2) {
+      // Keep the already-chosen Round 1 (Grup A) players when re-rolling Round 1
+      roundPool = activeAlready
+    } else if (eligible.length >= 8) {
+      const halfTables = Math.max(1, Math.round(eligible.length / 8))
+      const groupACount = Math.min(eligible.length - 4, halfTables * 4)
+      if (groupACount >= 4) {
+        const shuffled = [...eligible]
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1))
+          ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
+        }
+        roundPool = shuffled.slice(0, groupACount)
       }
-      roundPool = shuffled.slice(0, groupACount)
     }
   }
 
