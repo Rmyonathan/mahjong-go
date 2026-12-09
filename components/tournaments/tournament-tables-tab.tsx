@@ -131,6 +131,10 @@ export function TournamentTablesTab({
     (isJadeChicken
       ? waitingRegisteredCount === 0 &&
         (liveRound >= 3 ||
+          (liveRound === 1 &&
+            tournament.entryCount <= 16 &&
+            roundTables.length > 0 &&
+            roundTables.length <= 4) ||
           (roundTables.length > 0 &&
             roundTables.length <= 4 &&
             liveRound > 1 &&

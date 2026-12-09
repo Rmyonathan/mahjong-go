@@ -316,6 +316,10 @@ function TvScreenInner() {
       (isJadeChicken
         ? waitingRegisteredCount === 0 &&
           (tournament.currentRound >= 3 ||
+            (tournament.currentRound === 1 &&
+              tournament.entryCount <= 16 &&
+              currentRoundTables.length > 0 &&
+              currentRoundTables.length <= 4) ||
             (currentRoundTables.length > 0 &&
               currentRoundTables.length <= 4 &&
               tournament.currentRound > 1 &&

@@ -124,6 +124,11 @@ export async function advanceTournamentRound(
     !isRevivalRound &&
     (isJadeChicken
       ? (roundNumber >= 3 && waitingRegistered.length === 0) ||
+        (roundNumber === 1 &&
+          waitingRegistered.length === 0 &&
+          entryCount <= 16 &&
+          koTables.length > 0 &&
+          koTables.length <= 4) ||
         (roundNumber === 2 &&
           waitingRegistered.length === 0 &&
           (!tournament.revivalEnabled || everRevivedExists) &&

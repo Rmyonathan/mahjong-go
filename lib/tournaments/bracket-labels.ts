@@ -16,6 +16,15 @@ export function knockoutRoundLabel(
   if (isRevivalRound) return "Revival Round"
 
   if (format === "JADE_CHICKEN") {
+    if (
+      roundNumber === 1 &&
+      !hasWaitingRegistered &&
+      actualTableCount != null &&
+      actualTableCount > 0 &&
+      actualTableCount <= 4
+    ) {
+      return "Final"
+    }
     if (roundNumber === 1) return "Round 1 · Grup A"
     if (roundNumber === 2 && (hasWaitingRegistered || (actualTableCount ?? 0) > 4)) {
       return "Round 2 · Grup B"
